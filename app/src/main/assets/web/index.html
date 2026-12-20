@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Estudio de radio y televisión</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-tema="auto">
+<a class="saltar" href="#principal">Saltar al contenido</a>
+
+<header id="cabecera">
+  <div class="fila-cab"><h1>Estudio de radio y televisión</h1><span id="red" class="pastilla red-si">Con conexión</span></div>
+  <p id="estado" class="estado" tabindex="0">No hay nada sintonizado.</p>
+</header>
+
+<div id="escena" hidden>
+  <video id="video" playsinline controls aria-label="Video del canal"></video>
+</div>
+<audio id="audio" preload="none"></audio>
+
+<main id="principal" tabindex="-1"></main>
+
+<nav id="controles" aria-label="Controles de reproducción">
+  <button id="b-anterior" class="ctl" type="button"><span class="ico" aria-hidden="true">⏮</span><span>Anterior</span></button>
+  <button id="b-pausa" class="ctl" type="button"><span class="ico" aria-hidden="true">⏯</span><span id="t-pausa">Pausar</span></button>
+  <button id="b-siguiente" class="ctl" type="button"><span class="ico" aria-hidden="true">⏭</span><span>Siguiente</span></button>
+  <button id="b-detener" class="ctl" type="button"><span class="ico" aria-hidden="true">⏹</span><span>Detener</span></button>
+</nav>
+
+<div id="aviso" class="aviso" aria-hidden="true"></div>
+<div id="vivo" class="solo-lector" role="status" aria-live="polite"></div>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
