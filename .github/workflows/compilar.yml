@@ -3,8 +3,6 @@ name: Compilar APK
 on:
   push:
     branches: [main]
-    tags: ['v*']
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -46,14 +44,15 @@ jobs:
       - name: Poner nombre al APK
         run: cp app/build/outputs/apk/debug/app-debug.apk Estudio-Radio-TV.apk
 
-      - name: Guardar el APK para descargarlo
-        uses: actions/upload-artifact@v4
-        with:
-          name: Estudio-Radio-TV-APK
-          path: Estudio-Radio-TV.apk
+      - name: Leer la versión del proyecto
+        id: version
+        run: |
+          VERSION=$(grep -oP 'versionName "\K[^"]+' app/build.gradle)
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
 
-      - name: Publicar en Releases, solo cuando subes una etiqueta v1.1, v1.2...
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publicar en Releases automáticamente
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Estudio Radio TV ${{ steps.version.outputs.version }}
           files: Estudio-Radio-TV.apk
