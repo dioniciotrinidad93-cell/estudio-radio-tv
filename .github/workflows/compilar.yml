@@ -1,0 +1,59 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Preparar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Probar la lógica de reintentos y listas
+        run: |
+          node --check app/src/main/assets/web/core.js
+          node --check app/src/main/assets/web/app.js
+          node tests/core.test.js
+          node tests/smoke.test.js
+
+      - name: Preparar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Compilar el APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Poner nombre al APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk Estudio-Radio-TV.apk
+
+      - name: Guardar el APK para descargarlo
+        uses: actions/upload-artifact@v4
+        with:
+          name: Estudio-Radio-TV-APK
+          path: Estudio-Radio-TV.apk
+
+      - name: Publicar en Releases, solo cuando subes una etiqueta v1.1, v1.2...
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Estudio-Radio-TV.apk
