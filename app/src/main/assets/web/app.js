@@ -4,7 +4,8 @@
 
   const C = window.EstudioCore;
   const nativo = window.Android || null;
-  const VERSION = '1.1';
+  const VERSION = '1.2';
+  const REPO = 'mijhaelmijhael342-hue/estudio-radio-tv';
   const COMUNIDAD = 'https://chat.whatsapp.com/K7jF65B2XQjDAemtvxmaxk';
 
   // ---------- utilidades ----------
@@ -38,8 +39,10 @@
     try { localStorage.setItem('estudio.' + k, JSON.stringify(v)); } catch (e) { /* sin espacio */ }
   }
 
-  const ajustes = Object.assign({ pais: 0, reint: 3, locutor: false, vibrar: false, simple: false, tema: 'auto', zoom: 1, video: true }, leer('ajustes', {}));
-  if (ajustes.pais < 0 || ajustes.pais >= C.PAISES.length) ajustes.pais = 0;
+  const ajustes = Object.assign({ pais: 0, cod: '', fuente: 'auto', reint: 3, locutor: false, vibrar: false, simple: false, tema: 'auto', zoom: 1, video: true,
+    eq: { on: false, preset: 'normal', niveles: null, bass: 0, loud: 0 } }, leer('ajustes', {}));
+  if (!ajustes.cod) ajustes.cod = C.PAISES[Math.max(0, Math.min(ajustes.pais, C.PAISES.length - 1))][1];
+  function paisActual() { return { cod: ajustes.cod, nombre: C.nombrePais(ajustes.cod, 'es') }; }
   function guardarAjustes() { guardar('ajustes', ajustes); }
   function aplicarAjustes() {
     document.body.setAttribute('data-tema', ajustes.tema);
@@ -153,17 +156,81 @@
   // ---------- reproducción ----------
   const audioEl = $('#audio'), videoEl = $('#video'), escena = $('#escena');
   let ctrl = null;
+  let usandoNativo = false;
+  let videoHtml = false;
+  let eventoNativo = null;
+  let continuar = leer('continuar', []);
+  let tasaVod = 1;
+  window.__audioEvento = function (tipo, dato) { if (eventoNativo) eventoNativo(tipo, dato); };
 
-  function medioActual() {
-    const it = ctrl && ctrl.estado().item;
-    if (!it) return null;
-    return it.tipo === 'tv' ? videoEl : audioEl;
-  }
   function limpiarMedio(m) { try { m.pause(); m.removeAttribute('src'); m.load(); } catch (e) { /* nada */ } }
   function detenerMedios() { limpiarMedio(audioEl); limpiarMedio(videoEl); }
+  function htmlMedio() { return videoHtml ? videoEl : audioEl; }
+  function esVideo(item) { return item.tipo === 'tv' || item.tipo === 'pelicula'; }
 
+  /* Un solo control para el audio nativo de Android y para los elementos de la página */
+  const medio = {
+    pausar: function () { if (usandoNativo) nat('audioPause'); else { try { htmlMedio().pause(); } catch (e) { /* nada */ } } },
+    seguir: function () {
+      if (usandoNativo) nat('audioResume');
+      else { try { const p = htmlMedio().play(); if (p && p.catch) p.catch(function () { /* nada */ }); } catch (e) { /* nada */ } }
+    },
+    pos: function () { if (usandoNativo) return (Number(nat('audioPos')) || 0) / 1000; return htmlMedio().currentTime || 0; },
+    dur: function () {
+      if (usandoNativo) return (Number(nat('audioDur')) || 0) / 1000;
+      const d = htmlMedio().duration;
+      return isFinite(d) ? d : 0;
+    },
+    buscar: function (seg) {
+      seg = Math.max(0, seg);
+      if (usandoNativo) nat('audioSeek', Math.floor(seg * 1000));
+      else { try { htmlMedio().currentTime = seg; } catch (e) { /* nada */ } }
+    },
+    tasa: function (x) { if (usandoNativo) nat('audioRate', x); else { try { htmlMedio().playbackRate = x; } catch (e) { /* nada */ } } },
+    volumen: function (v) { if (usandoNativo) nat('audioVolume', v); else { try { htmlMedio().volume = v; } catch (e) { /* nada */ } } },
+  };
+
+  function posGuardada(it) {
+    if (!it || !it.clave) return 0;
+    for (let i = 0; i < continuar.length; i++) if (continuar[i].clave === it.clave) return continuar[i].pos || 0;
+    return 0;
+  }
+
+  /* Audio por el reproductor de Android: permite ecualizador y sigue sonando con la pantalla apagada */
+  function motorNativo(item, h) {
+    let listo = false, tBuf = null, activo = true;
+    function evento(tipo, dato) {
+      if (!activo) return;
+      if (tipo === 'listo') {
+        if (tBuf) { clearTimeout(tBuf); tBuf = null; }
+        if (!listo) { listo = true; h.onListo(); }
+      } else if (tipo === 'buffer') {
+        if (listo && !tBuf) tBuf = setTimeout(function () { if (activo) h.onFallo('sin datos'); }, 15000);
+      } else if (tipo === 'continua') {
+        if (tBuf) { clearTimeout(tBuf); tBuf = null; }
+      } else if (tipo === 'error') {
+        h.onFallo('error ' + dato);
+      } else if (tipo === 'fin') {
+        if (item.vod) h.onFin(); else h.onFallo('terminó');
+      }
+    }
+    eventoNativo = evento;
+    detenerMedios();
+    const X = window.EstudioExtras;
+    if (X && X.eqEnviar) { try { X.eqEnviar(); } catch (e) { /* nada */ } }
+    const pos = item.vod ? posGuardada(item) : 0;
+    nat('audioPlay', item.url, pos > 5 ? Math.floor(pos * 1000) : 0);
+    return function cancelar() {
+      activo = false;
+      if (tBuf) clearTimeout(tBuf);
+      if (eventoNativo === evento) { eventoNativo = null; nat('audioStop'); }
+    };
+  }
+
+  /* Audio y video por la página, cuando se quiere ver la imagen */
   function motorHtml(item, h) {
-    const m = item.tipo === 'tv' ? videoEl : audioEl;
+    nat('audioStop');
+    const m = htmlMedio();
     limpiarMedio(m === videoEl ? audioEl : videoEl);
     let listo = false, tBuf = null, activo = true;
     const eventos = [
@@ -172,12 +239,17 @@
         if (tBuf) { clearTimeout(tBuf); tBuf = null; }
         if (!listo) { listo = true; h.onListo(); }
       }],
+      ['loadedmetadata', function () {
+        if (!activo || !item.vod) return;
+        const p = posGuardada(item);
+        if (p > 5 && (!m.duration || p < m.duration - 10)) { try { m.currentTime = p; } catch (e) { /* nada */ } }
+      }],
       ['waiting', function () {
         if (!activo || !listo || tBuf) return;
         tBuf = setTimeout(function () { if (activo) h.onFallo('sin datos'); }, 15000);
       }],
       ['error', function () { if (activo) h.onFallo('error de reproducción'); }],
-      ['ended', function () { if (activo) h.onFallo('terminó'); }],
+      ['ended', function () { if (activo) { if (item.vod) h.onFin(); else h.onFallo('terminó'); } }],
     ];
     eventos.forEach(function (e) { m.addEventListener(e[0], e[1]); });
     try {
@@ -197,6 +269,18 @@
     };
   }
 
+  function motor(item, h) {
+    const verVideo = esVideo(item) && ajustes.video;
+    if (!verVideo && nativo && nativo.audioPlay) {
+      usandoNativo = true;
+      videoHtml = false;
+      return motorNativo(item, h);
+    }
+    usandoNativo = false;
+    videoHtml = esVideo(item);
+    return motorHtml(item, h);
+  }
+
   function pintarEstado(t) {
     let txt = t || 'No hay nada sintonizado.';
     if (grabando) txt += ' Grabando.';
@@ -206,14 +290,22 @@
   function pintarControles() {
     const s = ctrl ? ctrl.estado() : null;
     $('#t-pausa').textContent = (s && s.pausado) ? 'Seguir' : 'Pausar';
+    const vod = !!(s && s.item && s.item.vod);
+    const caja = $('#vod');
+    if (caja) caja.hidden = !vod;
+    document.body.classList.toggle('con-vod', vod);
   }
 
   // listas guardadas
   let favs = leer('favs', []);
   let recientes = leer('recientes', []);
   function clon(it) {
-    return { tipo: it.tipo, nombre: it.nombre, url: it.url, grupo: it.grupo || '', logo: it.logo || '', detalle: it.detalle || '', fuente: it.fuente || '' };
+    return {
+      tipo: it.tipo, nombre: it.nombre, url: it.url, grupo: it.grupo || '', logo: it.logo || '', detalle: it.detalle || '',
+      fuente: it.fuente || '', clave: it.clave || '', vod: !!it.vod, orden: it.orden || '',
+    };
   }
+
   function agregarReciente(it) {
     recientes = [clon(it)].concat(recientes.filter(function (x) { return x.url !== it.url; })).slice(0, 25);
     guardar('recientes', recientes);
@@ -221,33 +313,65 @@
 
   function alSintonizar(item, gen) {
     try { agregarReciente(item); } catch (e) { /* nada */ }
-    escena.hidden = !(item.tipo === 'tv' && ajustes.video);
+    if (item.clave && !item.vod) guardar('senal.' + item.clave, item.url);
+    const conVideo = videoHtml && esVideo(item);
+    escena.hidden = !conVideo;
     nat('keepAwake', true, item.nombre);
-    nat('keepScreenOn', item.tipo === 'tv' && ajustes.video);
-    decir('Escuchando ' + item.nombre, { tipo: 'listo' });
+    nat('keepScreenOn', conVideo);
+    if (item.vod && tasaVod !== 1) medio.tasa(tasaVod);
+    decir((item.vod ? 'Reproduciendo ' : 'Escuchando ') + item.nombre, { tipo: 'listo' });
     pintarControles();
   }
+
   function alDetener() {
     detenerMedios();
+    nat('audioStop');
     escena.hidden = true;
+    usandoNativo = false;
+    videoHtml = false;
     nat('keepAwake', false, '');
     nat('keepScreenOn', false);
     pintarControles();
   }
 
+  function guardarProgreso(forzar) {
+    const it = ctrl && ctrl.estado().item;
+    if (!it || !it.vod) return;
+    const pos = medio.pos();
+    if (!(pos > 5)) return;
+    if (!forzar && !ctrl.estado().sonando) return;
+    const e = Object.assign(clon(it), { clave: it.clave || it.url, pos: Math.floor(pos), dur: Math.floor(medio.dur()), t: Date.now() });
+    continuar = [e].concat(continuar.filter(function (x) { return x.clave !== e.clave; })).slice(0, 20);
+    guardar('continuar', continuar);
+  }
+  function alTerminar(item) {
+    const clave = item.clave || item.url;
+    continuar = continuar.filter(function (x) { return x.clave !== clave; });
+    guardar('continuar', continuar);
+    const st = ctrl.estado();
+    if (item.orden === 'nuevo-primero') {
+      if (st.idx > 0) ctrl.anterior(); else decir('Terminó el episodio más reciente', { tipo: 'listo' });
+    } else if (st.idx < st.lista.length - 1) {
+      ctrl.siguiente();
+    } else {
+      decir('Terminó ' + item.nombre, { tipo: 'listo' });
+    }
+  }
+
   ctrl = C.crearControlador({
     hayInternet: hayInternet,
-    motor: motorHtml,
+    motor: motor,
     esperar: function (ms, fn) { const t = setTimeout(fn, ms); return function () { clearTimeout(t); }; },
     avisar: function (t, o) { decir(t, o); },
     reintentos: function () { return ajustes.reint; },
     ahora: function () { return Date.now(); },
-    pausar: function () { const m = medioActual(); if (m) m.pause(); },
-    seguir: function () { const m = medioActual(); if (m) { const p = m.play(); if (p && p.catch) p.catch(function () { /* nada */ }); } },
+    pausar: function () { medio.pausar(); },
+    seguir: function () { medio.seguir(); },
     alCambiar: pintarEstado,
     alSintonizar: alSintonizar,
     alCambiarCanal: estatica,
     alDetener: alDetener,
+    alTerminar: alTerminar,
   });
 
   // ---------- paneles ----------
@@ -298,41 +422,85 @@
     return null;
   }
 
-  async function cargarRadios(cc) {
+  async function cargarRadios(cc, forzar) {
     const clave = 'radio_' + cc;
-    const c = leerCache(clave, 24);
-    if (c) return c;
+    if (!forzar) { const c = leerCache(clave, 24); if (c) return c; }
     if (!hayInternet()) throw new Error('NO_HAY_CONEXION');
     decir('Buscando radios, un momento', { hablar: false });
-    let falla = null;
-    for (let i = 0; i < C.SERVIDORES_RADIO.length; i++) {
+    let falla = null, items = null, servidor = null;
+    for (let i = 0; i < C.SERVIDORES_RADIO.length && !items; i++) {
       try {
         const txt = await httpGet(C.SERVIDORES_RADIO[i] + '/json/stations/search?countrycode=' + cc +
-          '&hidebroken=true&order=clickcount&reverse=true&limit=150', 30000);
-        const items = C.parseRadios(JSON.parse(txt));
-        if (items.length) { guardarCache(clave, items); return items; }
+          '&hidebroken=true&order=clickcount&reverse=true&limit=500', 40000);
+        const r = C.parseRadios(JSON.parse(txt));
+        if (r.length) { items = r; servidor = C.SERVIDORES_RADIO[i]; }
       } catch (e) { falla = e; }
     }
-    throw falla || new Error('sin respuesta');
+    if (!items) throw falla || new Error('sin respuesta');
+    if (items.length < 150) {
+      try {
+        const txt = await httpGet(servidor + '/json/stations/search?countrycode=' + cc +
+          '&hidebroken=false&order=clickcount&reverse=true&limit=500', 40000);
+        const vistos = {};
+        items.forEach(function (x) { vistos[x.url] = true; });
+        C.parseRadios(JSON.parse(txt)).forEach(function (x) {
+          if (!vistos[x.url]) { x.detalle = (x.detalle + ' sin verificar').trim(); items.push(x); }
+        });
+      } catch (e) { /* con las verificadas basta */ }
+    }
+    guardarCache(clave, items);
+    return items;
   }
 
-  async function cargarTV(clave) {
-    const c = leerCache('tv_' + clave, 12);
-    if (c) return c;
+  let freeTvMemoria = null;
+  async function cargarTV(clave, forzar) {
+    const f = ajustes.fuente || 'auto';
+    const ck = 'tv_' + f + '_' + clave;
+    if (!forzar) { const c = leerCache(ck, 12); if (c) return c; }
     if (!hayInternet()) throw new Error('NO_HAY_CONEXION');
     decir('Consultando directorios públicos de televisión', { hablar: false });
     const listas = [];
     let error = null;
-    for (const f of C.urlsTV(clave)) {
-      try { listas.push(C.parseM3U(await httpGet(f.url, 45000), f.fuente)); } catch (e) { error = error || e; }
+    if (f !== 'iptv' && (/^[a-z]{2}$/.test(clave) || clave === 'spa')) {
+      try {
+        if (!freeTvMemoria || forzar) freeTvMemoria = C.parseM3U(await httpGet(C.URL_FREETV, 45000), 'Free-TV');
+        const cods = clave === 'spa' ? C.HISPANOS : [clave.toUpperCase()];
+        listas.push(C.filtrarFreeTV(freeTvMemoria, cods));
+      } catch (e) { error = e; }
+    }
+    if (f !== 'free') {
+      for (const fu of C.urlsTV(clave)) {
+        try { listas.push(C.parseM3U(await httpGet(fu.url, 45000), fu.fuente)); } catch (e) { error = error || e; }
+      }
     }
     const items = C.marcarAlternativas(C.unirListas(listas));
     if (!items.length) {
       if (!hayInternet()) throw new Error('NO_HAY_CONEXION');
       throw error || new Error('No hay canales disponibles en estas listas');
     }
-    guardarCache('tv_' + clave, items);
+    guardarCache(ck, items);
     return items;
+  }
+
+  function limpiarCache() {
+    try {
+      const borrar = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.indexOf('estudio.cache.') === 0) borrar.push(k);
+      }
+      borrar.forEach(function (k) { localStorage.removeItem(k); });
+    } catch (e) { /* nada */ }
+    freeTvMemoria = null;
+  }
+
+  function indicePreferido(items, i) {
+    const it = items[i];
+    if (!it || !it.clave) return i;
+    const pref = leer('senal.' + it.clave, '');
+    if (!pref || pref === it.url) return i;
+    for (let j = 0; j < items.length; j++) if (items[j].clave === it.clave && items[j].url === pref) return j;
+    return i;
   }
 
   function mensajeError(e) {
@@ -340,16 +508,19 @@
     return 'No se pudo cargar: ' + (e && e.message ? e.message : e);
   }
 
-  async function mostrarRadios() {
+  async function mostrarRadios(cod, nombre) {
+    cod = (typeof cod === 'string') ? cod : paisActual().cod;
+    nombre = (typeof nombre === 'string') ? nombre : paisActual().nombre;
     try {
-      const items = await cargarRadios(C.PAISES[ajustes.pais][1]);
-      abrirLista('Radios de ' + C.PAISES[ajustes.pais][0], items);
+      const items = await cargarRadios(cod);
+      abrirLista('Radios de ' + nombre, items, { recargar: function () { return cargarRadios(cod, true); } });
     } catch (e) { decir(mensajeError(e), { tipo: 'sinconexion', largo: true }); }
   }
+
   async function mostrarTV(clave, nombre) {
     try {
       const items = await cargarTV(clave);
-      abrirLista('Televisión de ' + nombre, items);
+      abrirLista('Televisión de ' + nombre, items, { recargar: function () { return cargarTV(clave, true); } });
     } catch (e) { decir(mensajeError(e), { tipo: 'sinconexion', largo: true }); }
   }
 
@@ -366,6 +537,17 @@
       sec.append(el('p', { class: 'suave', texto: items.length + ' canales. Toca uno para sintonizarlo. Si no funciona, el estudio lo reintenta y pasa al siguiente.' }));
       const filtro = el('input', { type: 'search', id: 'filtro', placeholder: 'Parte del nombre o categoría', autocomplete: 'off' });
       sec.append(el('label', { for: 'filtro', texto: 'Filtrar' }), filtro);
+      if (opts.recargar) {
+        sec.append(btn('Actualizar esta lista', async function () {
+          try {
+            decir('Actualizando la lista', { hablar: false });
+            const nuevos = await opts.recargar();
+            cerrarPanel();
+            abrirLista(titulo, nuevos, opts);
+            decir('Lista actualizada: ' + nuevos.length + ' canales', { tipo: 'listo', largo: true });
+          } catch (e) { decir(mensajeError(e), { tipo: 'salto', largo: true }); }
+        }));
+      }
       if (opts.probar !== false) sec.append(btn('Probar cuáles canales funcionan', function () { probarCanales(items); }));
       const cont = el('div', { id: 'lista-canales' });
       const mas = el('button', { class: 'btn', type: 'button', texto: 'Mostrar más', hidden: true });
@@ -380,7 +562,7 @@
           if (f && it.nombre.toLowerCase().indexOf(f) < 0 && g.indexOf(f) < 0) return;
           n++;
           if (n > limite) return;
-          const b = botonCanal(it, function () { ctrl.elegir(items, i); });
+          const b = botonCanal(it, function () { ctrl.elegir(items, indicePreferido(items, i)); });
           if (opts.quitar) {
             cont.append(el('div', { class: 'fila' }, b, btn('Quitar', function () { opts.quitar(i); }, 'peligro',
               { 'aria-label': 'Quitar ' + it.nombre })));
@@ -480,16 +662,16 @@
   // ---------- herramientas ----------
   let dormirGen = 0;
   function desvanecer() {
-    const m = medioActual();
     let i = 0;
     const pasos = 12;
     (function paso() {
       i++;
-      if (m) { try { m.volume = Math.max(0, 1 - i / pasos); } catch (e) { /* nada */ } }
+      medio.volumen(Math.max(0, 1 - i / pasos));
       if (i < pasos) setTimeout(paso, 5000);
-      else { ctrl.detener(); if (m) { try { m.volume = 1; } catch (e) { /* nada */ } } }
+      else { ctrl.detener(); medio.volumen(1); }
     })();
   }
+
   function abrirTemporizador() {
     abrirPanel('dormir', 'Temporizador para dormir', function (sec) {
       sec.append(el('p', { class: 'suave', texto: 'El volumen baja poco a poco durante el último minuto y el estudio se apaga solo.' }));
@@ -565,14 +747,19 @@
       }
       if (it.logo) sec.append(el('img', { class: 'logo-grande', src: it.logo, alt: '', onerror: function () { this.style.display = 'none'; } }));
       sec.append(el('h3', { class: 'grande', texto: it.nombre }),
-        el('p', { texto: (it.tipo === 'tv' ? 'Televisión' : 'Radio') + (it.grupo ? ', ' + it.grupo : '') + (it.detalle ? ', ' + it.detalle : '') + '.' }),
+        el('p', { texto: (it.tipo === 'tv' ? 'Televisión' : it.tipo === 'radio' ? 'Radio' : it.tipo === 'pelicula' ? 'Película' : 'Audio') +
+          (it.grupo ? ', ' + it.grupo : '') + (it.detalle ? ', ' + it.detalle : '') + '.' }),
         el('p', { class: 'suave', texto: s.texto }),
         btn('Agregar a favoritas', agregarFavorita, 'principal'),
         btn('Compartir canal', compartirCanal));
+      const X = window.EstudioExtras || {};
+      if (it.clave && !it.vod && X.cambiarSenal) sec.append(btn('Cambiar de señal', function () { X.cambiarSenal(); }));
+      if (X.ecualizador) sec.append(btn('Ecualizador', function () { X.ecualizador(); }));
       if (it.tipo === 'radio') sec.append(btn('Qué canción suena', queCancion), btn('Grabar la radio', function () { iniciarGrabacion(); }));
-      if (it.tipo === 'tv') sec.append(btn(ajustes.video ? 'Ocultar el video, seguir con audio' : 'Mostrar el video', function () { alternarVideo(); cerrarPanel(); abrirAhora(); }));
+      if (esVideo(it)) sec.append(btn(ajustes.video ? 'Ocultar el video, seguir con audio' : 'Mostrar el video', function () { alternarVideo(); cerrarPanel(); abrirAhora(); }));
     });
   }
+
   async function queCancion() {
     const it = ctrl.estado().item;
     if (!it || it.tipo !== 'radio') { decir('Sintoniza primero una radio'); return; }
@@ -585,12 +772,14 @@
     } catch (e) { decir('No se pudo consultar: ' + (e && e.message), { tipo: 'salto', largo: true }); }
   }
   function alternarVideo() {
-    const it = ctrl.estado().item;
-    if (!it || it.tipo !== 'tv') { decir('Sintoniza primero un canal de televisión'); return; }
+    const s = ctrl.estado();
+    const it = s.item;
+    if (!it || !esVideo(it)) { decir('Sintoniza primero un canal de televisión o una película'); return; }
     ajustes.video = !ajustes.video;
     guardarAjustes();
-    escena.hidden = !ajustes.video;
-    decir(ajustes.video ? 'Video visible' : 'Video oculto, sigue el audio');
+    decir(ajustes.video ? 'Video visible' : 'Video oculto, sigue el audio', { hablar: false });
+    if (it.vod) guardarProgreso(true);
+    ctrl.elegir(s.lista, s.idx);
   }
 
   // ---------- grabación ----------
@@ -645,16 +834,20 @@
   }
 
   function abrirHerramientas() {
+    const X = function (n) { return function () { const x = window.EstudioExtras; if (x && x[n]) x[n](); else decir('Esta función no está disponible'); }; };
     abrirPanel('herramientas', 'Herramientas', function (sec) {
       [
         ['Ahora suena, pantalla grande', abrirAhora],
+        ['Ecualizador', X('ecualizador')],
         ['Agregar a favoritas', agregarFavorita],
         ['Qué canción suena', queCancion],
         ['Temporizador para dormir', abrirTemporizador],
+        ['Lista de la comunidad', X('comunidad')],
         ['Mi lista M3U', abrirM3U],
         ['Compartir canal', compartirCanal],
         ['Compartir mis favoritas', compartirFavoritas],
         ['Grabar la radio y ver grabaciones', abrirGrabaciones],
+        ['Pluto TV, sitio oficial', X('pluto')],
       ].forEach(function (b) { sec.append(btn(b[0], b[1])); });
     });
   }
@@ -665,10 +858,11 @@
   }
   function abrirAjustes() {
     abrirPanel('ajustes', 'Ajustes', function (sec) {
-      const pais = el('select', { id: 'a-pais' }, opciones(C.PAISES.map(function (p, i) { return [i, p[0]]; }), ajustes.pais));
-      pais.addEventListener('change', function () { ajustes.pais = parseInt(pais.value, 10); guardarAjustes(); decir('País: ' + C.PAISES[ajustes.pais][0]); });
+      const X = function (n) { return function () { const x = window.EstudioExtras; if (x && x[n]) x[n](); else decir('Esta función no está disponible'); }; };
       const reint = el('select', { id: 'a-reint' }, opciones([1, 2, 3, 4, 5].map(function (n) { return [n, n + (n === 1 ? ' intento' : ' intentos')]; }), ajustes.reint));
       reint.addEventListener('change', function () { ajustes.reint = parseInt(reint.value, 10); guardarAjustes(); decir('Reintentos: ' + ajustes.reint); });
+      const fuente = el('select', { id: 'a-fuente' }, opciones([['auto', 'Automática, Free-TV y iptv-org juntas'], ['iptv', 'Solo iptv-org, más canales'], ['free', 'Solo Free-TV, más estables']], ajustes.fuente));
+      fuente.addEventListener('change', function () { ajustes.fuente = fuente.value; guardarAjustes(); decir('Fuente de televisión cambiada'); });
       const tema = el('select', { id: 'a-tema' }, opciones([['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro'], ['contraste', 'Alto contraste, negro y amarillo'], ['daltonico', 'Seguro para daltónicos, azul y naranja']], ajustes.tema));
       tema.addEventListener('change', function () { ajustes.tema = tema.value; guardarAjustes(); aplicarAjustes(); });
       const zoomTxt = el('p', { id: 'zoom-txt', texto: 'Tamaño de letra: ' + Math.round(ajustes.zoom * 100) + ' por ciento' });
@@ -683,14 +877,20 @@
         return el('label', { class: 'check', for: id }, c, el('span', { texto: txt }));
       }
       sec.append(
-        el('label', { for: 'a-pais', texto: 'País' }), pais,
+        el('p', { texto: 'País: ' + paisActual().nombre + '.' }),
+        btn('Cambiar de país', X('paises')),
         el('label', { for: 'a-reint', texto: 'Reintentos por canal antes de pasar al siguiente' }), reint,
+        el('label', { for: 'a-fuente', texto: 'Fuente de la televisión' }), fuente,
         el('label', { for: 'a-tema', texto: 'Tema de colores' }), tema,
         zoomTxt, btn('Letra más grande', function () { zoom(0.1); }), btn('Letra más pequeña', function () { zoom(-0.1); }),
         casilla('a-loc', 'Locutor con voz (para quien no usa lector de pantalla)', 'locutor'),
         casilla('a-vib', 'Vibrar cuando algo empieza, falla o se recupera', 'vibrar'),
         casilla('a-sim', 'Modo simple, menos botones en el inicio', 'simple'),
-        casilla('a-vid', 'Mostrar el video de la televisión', 'video'));
+        casilla('a-vid', 'Mostrar el video de la televisión', 'video'),
+        el('h3', { texto: 'Actualizaciones' }),
+        btn('Actualizar todas las listas', X('actualizarListas'), 'principal'),
+        btn('Buscar una versión nueva de la app', X('actualizarApp'), 'principal'),
+        el('p', { class: 'suave', texto: 'Versión de la app: ' + VERSION + '.' }));
     });
   }
 
@@ -698,6 +898,7 @@
   const AYUDA = [
     ['Qué hace', 'Es un estudio de radio y televisión en tu teléfono. Escucha miles de radios de internet y canales de televisión de muchos países, de directorios públicos. Si no hay internet, te avisa que no hay conexión y espera a que vuelva. Si un canal no se puede reproducir, lo reintenta las veces que elijas, por defecto tres, y si sigue sin funcionar, pasa solo al siguiente canal. Sirve para personas que ven y para personas que usan lector de pantalla.'],
     ['Cómo se usa', '1. Abre Ajustes si quieres cambiar de país. Por defecto es México. 2. Toca Radios del país, Televisión del país o Deportes y fútbol, y elige un canal. 3. Usa los cuatro botones de abajo: Anterior, Pausar, Siguiente y Detener. 4. Si un canal falla, verás y oirás: este canal no se puede reproducir, reintentando; y después, paso al siguiente canal. 5. Si se cae el internet, verás y oirás sin conexión, y el estudio vuelve a sintonizar solo cuando regrese.'],
+    ['Nuevo en esta versión', 'Películas gratis y canales de películas las 24 horas. Podcasts. Ecualizador con estilos listos y ajuste por bandas. Buscar por país con barra de búsqueda, de todos los países. Lista de la comunidad, que se actualiza sin reinstalar. Botón para actualizar las listas y para buscar una versión nueva de la app. Si un canal falla, la app prueba otra señal del mismo canal antes de pasar al siguiente. Cuando escuchas contenido grabado, como un podcast o una película, la app recuerda dónde te quedaste.'],
     ['Herramientas', 'Ahora suena, una pantalla grande con el canal actual. Favoritas, con acceso rápido en el inicio, y Recientes. Probar cuáles canales funcionan, dentro de cualquier lista. Temporizador para dormir, con el volumen bajando poco a poco. Mi lista M3U. Compartir canal y compartir tus favoritas por WhatsApp. Qué canción suena. Grabar la radio.'],
     ['Para todos', 'Los botones son grandes y tienen texto. Hay cinco temas de colores, incluidos alto contraste y uno seguro para daltónicos, y puedes agrandar la letra en Ajustes. Todos los avisos salen escritos en pantalla y también los leen los lectores de pantalla. Un indicador arriba dice si hay o no conexión. Si no usas lector de pantalla, puedes activar el locutor con voz. También puedes activar la vibración para sentir cuando algo empieza o falla. El modo simple deja solo lo básico, y la pantalla se mantiene encendida mientras ves televisión.'],
     ['Comunidad', 'Únete al grupo de WhatsApp para compartir canales, resolver dudas y proponer funciones.'],
@@ -726,21 +927,28 @@
       el('span', { class: 'ico', 'aria-hidden': 'true', texto: ico }), el('span', { texto: texto }));
   }
   function pintarInicio() {
+    const X = function (n) { return function () { const x = window.EstudioExtras; if (x && x[n]) x[n](); else decir('Esta función no está disponible'); }; };
     inicio.textContent = '';
-    inicio.append(el('p', { class: 'suave', texto: 'País: ' + C.PAISES[ajustes.pais][0] + '. Puedes cambiarlo en Ajustes.' }));
+    inicio.append(el('p', { class: 'suave', texto: 'País: ' + paisActual().nombre + '. Puedes cambiarlo en Ajustes o con Buscar por país.' }));
     if (favs.length) {
       inicio.append(el('h2', { texto: 'Acceso rápido' }));
-      favs.slice(0, 4).forEach(function (f, i) { inicio.append(botonCanal(f, function () { ctrl.elegir(favs, i); })); });
+      favs.slice(0, 4).forEach(function (f, i) { inicio.append(botonCanal(f, function () { ctrl.elegir(favs, indicePreferido(favs, i)); })); });
     }
     const todos = [
-      ['📻', 'Radios del país', mostrarRadios, true],
-      ['📺', 'Televisión del país', function () { mostrarTV(C.PAISES[ajustes.pais][1].toLowerCase(), C.PAISES[ajustes.pais][0]); }, true],
+      ['📻', 'Radios del país', function () { mostrarRadios(); }, true],
+      ['📺', 'Televisión del país', function () { mostrarTV(paisActual().cod.toLowerCase(), paisActual().nombre); }, true],
+      ['🎬', 'Películas', X('peliculas'), false],
+      ['🎙️', 'Podcasts', X('podcasts'), false],
+      ['🎚️', 'Ecualizador', X('ecualizador'), true],
+      ['🌍', 'Buscar por país', X('paises'), true],
       ['🌎', 'Televisión en español', function () { mostrarTV('spa', 'todo el mundo en español'); }, false],
       ['⚽', 'Deportes y fútbol', function () { mostrarTV('sports', 'deportes y fútbol'); }, false],
       ['🗂️', 'Televisión por categorías', abrirCategorias, false],
+      ['👥', 'Lista de la comunidad', X('comunidad'), false],
       ['🔍', 'Buscar emisora', abrirBusqueda, false],
-      ['🕘', 'Recientes', abrirRecientes, true],
       ['⭐', 'Mis favoritas', abrirFavoritas, true],
+      ['🕘', 'Recientes', abrirRecientes, true],
+      ['▶️', 'Continuar donde te quedaste', X('continuar'), false],
       ['🎧', 'Ahora suena', abrirAhora, true],
       ['🛠️', 'Herramientas', abrirHerramientas, false],
       ['💬', 'Comunidad de WhatsApp', abrirComunidad, true],
@@ -750,6 +958,7 @@
     inicio.append(el('div', { class: 'mosaicos' },
       todos.filter(function (t) { return !ajustes.simple || t[3]; }).map(function (t) { return mosaico(t[0], t[1], t[2]); })));
   }
+
   const abrirAjustesOriginal = abrirAjustes;
   // al volver al inicio se refresca el país mostrado
   const cerrarOriginal = cerrarPanel;
@@ -788,10 +997,31 @@
   pintarRed();
   setTimeout(bienvenida, 300);
 
+  const TASAS = [1, 1.25, 1.5, 2, 0.75];
+  $('#v-atras').addEventListener('click', function () { medio.buscar(medio.pos() - 15); decir('Atrás 15 segundos', { hablar: false }); });
+  $('#v-adelante').addEventListener('click', function () { medio.buscar(medio.pos() + 15); decir('Adelante 15 segundos', { hablar: false }); });
+  $('#v-vel').addEventListener('click', function () {
+    tasaVod = TASAS[(TASAS.indexOf(tasaVod) + 1) % TASAS.length];
+    medio.tasa(tasaVod);
+    $('#t-vel').textContent = 'Velocidad ' + tasaVod;
+    decir('Velocidad ' + tasaVod, { hablar: false });
+  });
+  setInterval(function () { guardarProgreso(false); }, 5000);
+
   window.EstudioApp = {
     ctrl: ctrl, abrirAjustes: abrirAjustes, abrirAyuda: abrirAyuda, abrirHerramientas: abrirHerramientas,
     abrirGrabaciones: abrirGrabaciones, abrirM3U: abrirM3U, abrirTemporizador: abrirTemporizador,
     abrirCategorias: abrirCategorias, abrirBusqueda: abrirBusqueda, abrirFavoritas: abrirFavoritas, abrirRecientes: abrirRecientes,
     abrirLista: abrirLista, abrirAhora: abrirAhora, abrirComunidad: abrirComunidad, compartirFavoritas: compartirFavoritas, decir: decir, bienvenida: bienvenida, pintarInicio: pintarInicio, motorHtml: motorHtml,
   };
+
+  window.EstudioApp.api = {
+    C: C, el: el, btn: btn, decir: decir, abrirPanel: abrirPanel, cerrarPanel: function () { return cerrarPanel(); },
+    abrirLista: abrirLista, botonCanal: botonCanal, ctrl: ctrl, httpGet: httpGet, llamar: llamar, nat: nat, nativo: nativo,
+    hayInternet: hayInternet, leer: leer, guardar: guardar, ajustes: ajustes, guardarAjustes: guardarAjustes,
+    pintarInicio: pintarInicio, mostrarTV: mostrarTV, mostrarRadios: mostrarRadios, paisActual: paisActual,
+    limpiarCache: limpiarCache, continuar: function () { return continuar; }, medio: medio,
+    VERSION: VERSION, REPO: REPO, COMUNIDAD: COMUNIDAD,
+  };
+  if (window.EstudioExtras && window.EstudioExtras.iniciar) window.EstudioExtras.iniciar(window.EstudioApp.api);
 })();

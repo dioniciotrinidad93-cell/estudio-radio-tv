@@ -2,6 +2,16 @@ package com.poeta.estudio;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
+import android.media.audiofx.BassBoost;
+import android.media.audiofx.Equalizer;
+import android.media.audiofx.LoudnessEnhancer;
+import android.os.Environment;
+import android.provider.Settings;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentUris;
@@ -39,7 +49,9 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -116,6 +128,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         stopService(new Intent(this, KeepAliveService.class));
         detenerGrabacion = true;
+        detenerAudio();
         if (tts != null) {
             tts.shutdown();
         }
@@ -303,9 +316,368 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    // ---------- audio nativo con ecualizador ----------
+
+    private MediaPlayer mp;
+    private boolean mpListo = false;
+    private Equalizer eq;
+    private LoudnessEnhancer le;
+    private BassBoost bb;
+    private boolean efOn = false;
+    private int[] efNiveles = new int[0];
+    private int efLoud = 0;
+    private int efBass = 0;
+    private long descargaId = -1;
+
+    private void evento(String tipo, String dato) {
+        final String js = "window.__audioEvento && window.__audioEvento(" + JSONObject.quote(tipo) + "," + JSONObject.quote(dato) + ")";
+        runOnUiThread(() -> web.evaluateJavascript(js, null));
+    }
+
+    private void liberarEfectos() {
+        try { if (eq != null) { eq.release(); } } catch (Exception e) { /* nada */ }
+        try { if (le != null) { le.release(); } } catch (Exception e) { /* nada */ }
+        try { if (bb != null) { bb.release(); } } catch (Exception e) { /* nada */ }
+        eq = null;
+        le = null;
+        bb = null;
+    }
+
+    private void aplicarEfectos() {
+        liberarEfectos();
+        if (!efOn || mp == null || !mpListo) {
+            return;
+        }
+        int sesion;
+        try {
+            sesion = mp.getAudioSessionId();
+        } catch (Exception e) {
+            return;
+        }
+        try {
+            eq = new Equalizer(0, sesion);
+            int bandas = eq.getNumberOfBands();
+            for (int b = 0; b < bandas && b < efNiveles.length; b++) {
+                eq.setBandLevel((short) b, (short) efNiveles[b]);
+            }
+            eq.setEnabled(true);
+        } catch (Exception e) {
+            eq = null;
+        }
+        try {
+            if (efLoud > 0) {
+                le = new LoudnessEnhancer(sesion);
+                le.setTargetGain(efLoud);
+                le.setEnabled(true);
+            }
+        } catch (Exception e) {
+            le = null;
+        }
+        try {
+            if (efBass > 0) {
+                bb = new BassBoost(0, sesion);
+                if (bb.getStrengthSupported()) {
+                    bb.setStrength((short) efBass);
+                    bb.setEnabled(true);
+                }
+            }
+        } catch (Exception e) {
+            bb = null;
+        }
+    }
+
+    private void detenerAudio() {
+        liberarEfectos();
+        if (mp != null) {
+            MediaPlayer p = mp;
+            mp = null;
+            mpListo = false;
+            try {
+                p.setOnPreparedListener(null);
+                p.setOnErrorListener(null);
+                p.setOnCompletionListener(null);
+                p.setOnInfoListener(null);
+                p.stop();
+            } catch (Exception e) {
+                // nada
+            }
+            try {
+                p.release();
+            } catch (Exception e) {
+                // nada
+            }
+        }
+        mpListo = false;
+    }
+
     // ---------- puente con la página ----------
 
     private class Puente {
+
+        @JavascriptInterface
+        public void audioPlay(final String url, final int posMs) {
+            runOnUiThread(() -> {
+                detenerAudio();
+                final MediaPlayer p = new MediaPlayer();
+                mp = p;
+                try {
+                    p.setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+                    Map<String, String> cabeceras = new HashMap<>();
+                    cabeceras.put("User-Agent", UA);
+                    p.setDataSource(MainActivity.this, Uri.parse(url), cabeceras);
+                    p.setOnPreparedListener(m -> {
+                        if (mp != m) {
+                            return;
+                        }
+                        mpListo = true;
+                        try {
+                            if (posMs > 0) {
+                                m.seekTo(posMs);
+                            }
+                            m.start();
+                        } catch (Exception e) {
+                            evento("error", String.valueOf(e.getMessage()));
+                            return;
+                        }
+                        aplicarEfectos();
+                        evento("listo", "");
+                    });
+                    p.setOnErrorListener((m, what, extra) -> {
+                        if (mp == m) {
+                            evento("error", what + "/" + extra);
+                        }
+                        return true;
+                    });
+                    p.setOnCompletionListener(m -> {
+                        if (mp == m) {
+                            evento("fin", "");
+                        }
+                    });
+                    p.setOnInfoListener((m, what, extra) -> {
+                        if (mp == m) {
+                            if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) {
+                                evento("buffer", "");
+                            } else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
+                                evento("continua", "");
+                            }
+                        }
+                        return false;
+                    });
+                    p.prepareAsync();
+                } catch (Exception e) {
+                    evento("error", String.valueOf(e.getMessage()));
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void audioPause() {
+            runOnUiThread(() -> {
+                try {
+                    if (mp != null && mpListo) {
+                        mp.pause();
+                    }
+                } catch (Exception e) {
+                    // nada
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void audioResume() {
+            runOnUiThread(() -> {
+                try {
+                    if (mp != null && mpListo) {
+                        mp.start();
+                    }
+                } catch (Exception e) {
+                    // nada
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void audioStop() {
+            runOnUiThread(MainActivity.this::detenerAudio);
+        }
+
+        @JavascriptInterface
+        public void audioSeek(final int ms) {
+            runOnUiThread(() -> {
+                try {
+                    if (mp != null && mpListo) {
+                        mp.seekTo(ms);
+                    }
+                } catch (Exception e) {
+                    // nada
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public int audioPos() {
+            try {
+                return (mp != null && mpListo) ? mp.getCurrentPosition() : 0;
+            } catch (Exception e) {
+                return 0;
+            }
+        }
+
+        @JavascriptInterface
+        public int audioDur() {
+            try {
+                return (mp != null && mpListo) ? Math.max(0, mp.getDuration()) : 0;
+            } catch (Exception e) {
+                return 0;
+            }
+        }
+
+        @JavascriptInterface
+        public void audioRate(final float velocidad) {
+            runOnUiThread(() -> {
+                try {
+                    if (mp != null && mpListo && mp.isPlaying()) {
+                        mp.setPlaybackParams(mp.getPlaybackParams().setSpeed(velocidad));
+                    }
+                } catch (Exception e) {
+                    // nada
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void audioVolume(final float volumen) {
+            runOnUiThread(() -> {
+                try {
+                    if (mp != null) {
+                        mp.setVolume(volumen, volumen);
+                    }
+                } catch (Exception e) {
+                    // nada
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String eqInfo() {
+            MediaPlayer temporal = null;
+            Equalizer prueba = null;
+            try {
+                temporal = new MediaPlayer();
+                prueba = new Equalizer(0, temporal.getAudioSessionId());
+                JSONArray bandas = new JSONArray();
+                for (int b = 0; b < prueba.getNumberOfBands(); b++) {
+                    bandas.put(prueba.getCenterFreq((short) b) / 1000);
+                }
+                short[] rango = prueba.getBandLevelRange();
+                JSONObject o = new JSONObject();
+                o.put("ok", true);
+                o.put("bandas", bandas);
+                o.put("min", (int) rango[0]);
+                o.put("max", (int) rango[1]);
+                return o.toString();
+            } catch (Exception ex) {
+                return "{\"ok\":false}";
+            } finally {
+                try {
+                    if (prueba != null) {
+                        prueba.release();
+                    }
+                } catch (Exception ex2) {
+                    // nada
+                }
+                try {
+                    if (temporal != null) {
+                        temporal.release();
+                    }
+                } catch (Exception ex3) {
+                    // nada
+                }
+            }
+        }
+
+        @JavascriptInterface
+        public void eqConfig(final String json) {
+            try {
+                JSONObject o = new JSONObject(json);
+                efOn = o.optBoolean("on", false);
+                JSONArray n = o.optJSONArray("niveles");
+                int[] niveles = new int[n == null ? 0 : n.length()];
+                for (int i = 0; i < niveles.length; i++) {
+                    niveles[i] = n.optInt(i, 0);
+                }
+                efNiveles = niveles;
+                efLoud = o.optInt("loud", 0);
+                efBass = o.optInt("bass", 0);
+            } catch (Exception e) {
+                return;
+            }
+            runOnUiThread(() -> aplicarEfectos());
+        }
+
+        @JavascriptInterface
+        public String appVersion() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public void descargarApk(final String url) {
+            runOnUiThread(() -> {
+                try {
+                    if (!getPackageManager().canRequestPackageInstalls()) {
+                        Intent permiso = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:" + getPackageName()));
+                        startActivity(permiso);
+                        return;
+                    }
+                    final DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                    DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
+                    r.setTitle("Estudio Radio y TV");
+                    r.setDescription("Descargando la actualización");
+                    r.setMimeType("application/vnd.android.package-archive");
+                    r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                    r.setDestinationInExternalFilesDir(MainActivity.this, Environment.DIRECTORY_DOWNLOADS, "Estudio-Radio-TV.apk");
+                    descargaId = dm.enqueue(r);
+                    BroadcastReceiver receptor = new BroadcastReceiver() {
+                        @Override
+                        public void onReceive(Context c, Intent in) {
+                            long id = in.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                            if (id != descargaId) {
+                                return;
+                            }
+                            try {
+                                unregisterReceiver(this);
+                            } catch (Exception e) {
+                                // nada
+                            }
+                            Uri apk = dm.getUriForDownloadedFile(id);
+                            if (apk == null) {
+                                return;
+                            }
+                            Intent instalar = new Intent(Intent.ACTION_VIEW);
+                            instalar.setDataAndType(apk, "application/vnd.android.package-archive");
+                            instalar.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(instalar);
+                        }
+                    };
+                    IntentFilter filtro = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        registerReceiver(receptor, filtro, Context.RECEIVER_EXPORTED);
+                    } else {
+                        registerReceiver(receptor, filtro);
+                    }
+                } catch (Exception e) {
+                    // nada
+                }
+            });
+        }
 
         @JavascriptInterface
         public boolean hasInternet() {

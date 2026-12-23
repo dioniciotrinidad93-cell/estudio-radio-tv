@@ -34,7 +34,7 @@ global.window = global;
 global.window.scrollTo = () => {};
 global.window.addEventListener = () => {};
 global.window.open = () => {};
-global.localStorage = { getItem: k => (k in almacen ? almacen[k] : null), setItem: (k, v) => { almacen[k] = String(v); } };
+global.localStorage = { getItem: k => (k in almacen ? almacen[k] : null), setItem: (k, v) => { almacen[k] = String(v); }, removeItem: k => { delete almacen[k]; }, get length() { return Object.keys(almacen).length; }, key: i => Object.keys(almacen)[i] || null };
 global.navigator = { onLine: true };
 const temporizadores = [];
 global.setTimeout = (fn, ms) => { temporizadores.push({ fn, ms }); return temporizadores.length; };
@@ -42,13 +42,18 @@ global.clearTimeout = () => {};
 global.setInterval = () => 0;
 global.fetch = () => Promise.reject(new Error('sin red en la prueba'));
 
+process.on('unhandledRejection', e => { console.error('Promesa sin atender:', e); process.exitCode = 1; });
 require(path.join(raiz, 'core.js'));
 global.EstudioCore = global.window.EstudioCore;
+require(path.join(raiz, 'extras.js'));
 const codigo = fs.readFileSync(path.join(raiz, 'app.js'), 'utf8');
 new Function(codigo)();
 
 const App = global.window.EstudioApp;
 assert.ok(App, 'la app no se inició');
+const X = global.window.EstudioExtras;
+assert.ok(X && App.api, 'las funciones extra no se conectaron');
+['peliculas', 'archivo', 'podcasts', 'paises', 'pluto', 'ecualizador', 'actualizarListas', 'comunidad', 'actualizarApp', 'continuar', 'cambiarSenal'].forEach(n => { X[n](); console.log('ok   - extras.' + n); });
 const abrir = ['abrirAjustes', 'abrirAyuda', 'abrirHerramientas', 'abrirGrabaciones', 'abrirM3U', 'abrirTemporizador',
   'abrirCategorias', 'abrirBusqueda', 'abrirAhora', 'bienvenida', 'pintarInicio'];
 abrir.forEach(n => { App[n](); console.log('ok   - ' + n); });

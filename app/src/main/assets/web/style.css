@@ -112,3 +112,9 @@ body[data-tema="contraste"] .aviso { background: #000; color: #fff; border-color
 .estado[role="button"] { cursor: pointer; }
 .logo-grande { display: block; width: 8rem; height: 8rem; object-fit: contain; background: #fff; border-radius: 1rem; margin: .5rem 0; }
 h3.grande { font-size: 1.5rem; overflow-wrap: anywhere; }
+
+.vod { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; }
+.vod[hidden] { display: none; }
+body.con-vod { padding-bottom: calc(10.8rem + env(safe-area-inset-bottom)); }
+body.con-vod .aviso { bottom: calc(11.2rem + env(safe-area-inset-bottom)); }
+input[type="range"] { width: 100%; min-height: 2.6rem; accent-color: var(--acento); }

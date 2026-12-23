@@ -1,95 +1,65 @@
 # Estudio de radio y televisión
 
 Aplicación para Android, independiente, para escuchar radios de internet y ver o escuchar canales de televisión de muchos países.
-Pensada para todas las personas: tiene botones grandes con texto, cinco temas de colores, letra ajustable, avisos escritos y leídos por lectores de pantalla, vibración opcional y un modo simple.
+Pensada para todas las personas: botones grandes con texto, cinco temas de colores, letra ajustable, avisos escritos y leídos por lectores de pantalla, vibración opcional y un modo simple.
 
 Con el sello del Poeta. Comunidad de WhatsApp: https://chat.whatsapp.com/K7jF65B2XQjDAemtvxmaxk
 
-## Qué hace
+## Qué trae la versión 1.2
 
-- Radios por país y búsqueda de radios por nombre en todo el mundo (directorio abierto Radio Browser).
-- Televisión por país, en español de todo el mundo, deportes y fútbol, y por categorías (directorio público iptv-org).
-- Si un canal no se puede reproducir, lo reintenta las veces que elijas (de 1 a 5, por defecto 3) y después pasa solo al siguiente canal.
-- Si no hay internet, lo dice, espera y vuelve a sintonizar solo cuando regrese. Un indicador arriba muestra siempre si hay conexión.
-- Sigue sonando con la pantalla apagada o en otra app.
-- Favoritas con acceso rápido en el inicio, recientes, pantalla grande de "Ahora suena", temporizador para dormir con el volumen bajando poco a poco.
-- Probar cuáles canales de una lista funcionan, mi lista M3U, compartir canal y compartir favoritas por WhatsApp.
-- Grabar la radio en Descargas, qué canción suena.
-- Locutor con voz opcional, vibración opcional, pantalla encendida mientras ves televisión.
+- Radios por país, con hasta 500 emisoras por país, y búsqueda de radios por nombre en todo el mundo.
+- Televisión por país, en español, deportes y por categorías.
+- Barra de búsqueda de países: más de 240 países, con radios y televisión de cada uno.
+- Ecualizador con 7 estilos listos, ajuste por bandas, refuerzo de graves y de volumen.
+- Películas: canales de películas las 24 horas y películas completas del Archivo de Internet, con reanudar donde te quedaste.
+- Podcasts: busca y escucha, con velocidad y saltos de 15 segundos.
+- Lista de la comunidad: el archivo `comunidad.m3u` de este repositorio. Quien administra agrega radios y canales y todos los reciben con el botón Actualizar, sin reinstalar la app.
+- Si un canal falla, lo reintenta y prueba otra señal del mismo canal antes de pasar al siguiente. Si no hay internet, lo dice, espera y vuelve solo.
+- Botón para actualizar las listas y botón para buscar una versión nueva de la app, que la descarga e instala.
+- Favoritas con acceso rápido, recientes, temporizador para dormir, grabar la radio, compartir, Pluto TV oficial.
 
-## Cómo conseguir el APK, paso a paso
+## Cómo conseguir el APK
 
 No necesitas Android Studio. GitHub compila la aplicación por ti.
 
-### 1. Crear la cuenta y el repositorio
+### Con el ZIP, desde el teléfono
 
-1. Entra a https://github.com y crea una cuenta, o inicia sesión.
-2. Pulsa el botón **New** o **Nuevo repositorio**, o entra a https://github.com/new.
-3. En **Repository name** escribe `estudio-radio-tv`.
-4. Elige **Public** o **Private**. Los dos funcionan.
-5. **No marques** Add a README, ni .gitignore, ni license. Ya vienen incluidos.
-6. Pulsa **Create repository**.
+1. En tu repositorio, sube `estudio-radio-tv.zip` sin descomprimirlo. Si ya había uno con ese nombre, se reemplaza.
+2. Abre `.github/workflows/compilar.yml`, toca el lápiz y pega el texto del archivo `compilar.yml` que viene aparte. Guarda con **Commit changes**.
+3. Entra a la pestaña **Actions**, abre **Compilar APK desde el ZIP** y toca **Run workflow**.
+4. Espera de 4 a 8 minutos. Palomita verde: terminó bien.
+5. Baja a **Artifacts** y descarga el APK, o entra a **Releases** y descárgalo ahí.
 
-### 2. Subir los archivos
+### Con las carpetas sueltas
 
-**Opción A, desde una computadora, la más fácil**
+Sube todo el contenido de la carpeta, incluida `.github`, y en **Actions** ejecuta **Compilar APK**.
 
-1. Descomprime `estudio-radio-tv.zip`.
-2. En la página del repositorio nuevo pulsa **uploading an existing file**.
-3. Arrastra **todo el contenido** de la carpeta descomprimida, incluida la carpeta oculta `.github`. Si tu sistema no muestra las carpetas ocultas, actívalas en el explorador de archivos.
-4. Abajo pulsa **Commit changes**.
+## Actualizaciones dentro de la app
 
-**Opción B, con la terminal (computadora, o Termux en el teléfono)**
+Cada vez que GitHub compila, publica una versión en **Releases** con el número que está en `app/build.gradle`, en `versionName`. Para sacar una versión nueva:
 
-1. Instala git. En Termux: `pkg install git`.
-2. Entra a la carpeta descomprimida y escribe, cambiando TU_USUARIO por tu nombre de usuario de GitHub:
+1. Sube un ZIP o archivos nuevos con un número de versión más alto en `versionName`, por ejemplo 1.3, y en `versionCode`.
+2. Cambia también `VERSION` al inicio de `app/src/main/assets/web/app.js`.
+3. Compila. En la app, Ajustes, **Buscar una versión nueva de la app** la descarga e instala.
 
-       sh subir.sh TU_USUARIO
+La app se firma con la llave fija `app/estudio.keystore`, así que cada versión se instala encima de la anterior sin borrar nada. Esa llave es pública en el repositorio. Sirve para este proyecto comunitario, pero no para publicar en Google Play.
 
-3. Cuando pida contraseña, usa un **token**, no tu contraseña. Para crearlo: GitHub, Settings, Developer settings, Personal access tokens, Tokens (classic), Generate new token. Marca los permisos `repo` y `workflow`.
-
-**Desde el teléfono con el navegador no se pueden subir carpetas.** Usa Termux o una computadora.
-
-### 3. Esperar la compilación
-
-1. Entra a la pestaña **Actions** del repositorio.
-2. Verás una ejecución llamada **Compilar APK**. Tarda de 4 a 8 minutos. Un círculo amarillo es que sigue trabajando, una palomita verde es que terminó bien, una cruz roja es que falló.
-3. Si la compilación no arranca sola, entra a **Compilar APK** y pulsa **Run workflow**.
-
-### 4. Descargar e instalar
-
-1. Cuando termine, entra a la ejecución y baja hasta **Artifacts**.
-2. Descarga **Estudio-Radio-TV-APK**. Es un archivo ZIP. Descomprímelo y dentro está `Estudio-Radio-TV.apk`.
-3. Ábrelo en el teléfono. Si Android lo pide, permite **instalar apps de esta fuente**.
-4. Si aparece un aviso de Play Protect, es porque la app no viene de la tienda. Elige instalar de todos modos.
-
-### 5. Publicar una versión con enlace de descarga fijo
-
-Para que el APK quede en la sección **Releases**, con un enlace que puedas compartir:
-
-    git tag v1.1
-    git push origin v1.1
-
-La compilación se repite y el APK queda adjunto en **Releases**.
+**Importante:** si ya tenías instalada una versión anterior, firmada con otra llave, desinstálala una sola vez antes de instalar esta.
 
 ## Si falla la compilación
 
-1. Entra a Actions, abre la ejecución con la cruz roja y luego el paso que falló.
-2. Copia las últimas líneas del error.
-3. Pásalas para corregirlas.
-
-El proyecto no se pudo compilar en el entorno donde se escribió. Lo que sí se probó es la lógica de reintentos, sin conexión, listas y pantallas, con `node tests/core.test.js` y `node tests/smoke.test.js`. Esas pruebas también se ejecutan en cada compilación.
+Abre la ejecución con la cruz roja en Actions, entra al paso que falló y copia las últimas líneas del error.
 
 ## Estructura
 
-- `app/src/main/assets/web/` la aplicación: `index.html`, `style.css`, `core.js` y `app.js`.
+- `app/src/main/assets/web/` la aplicación: `index.html`, `style.css`, `core.js`, `extras.js` y `app.js`.
 - `app/src/main/java/com/poeta/estudio/` la parte de Android: `MainActivity.java` y `KeepAliveService.java`.
-- `tests/` pruebas de la lógica.
+- `comunidad.m3u` la lista de la comunidad.
+- `tests/` pruebas de la lógica, que se ejecutan en cada compilación.
 - `.github/workflows/compilar.yml` la receta que compila el APK.
 
 ## Notas
 
-- El APK es de depuración, firmado con la clave de depuración de Android. Sirve para instalar y compartir. Para publicarlo en Google Play habría que firmarlo con tu propia clave.
-- Las listas de canales vienen de directorios públicos que mantiene la comunidad. Algunos canales cambian, caen o están bloqueados por país. No son de esta aplicación.
+- Las listas de canales vienen de directorios públicos que mantiene la comunidad: iptv-org, Free-TV, Radio Browser y el Archivo de Internet. Algunos canales cambian, caen o están bloqueados por país. No son de esta aplicación.
 - Respeta los derechos de autor. Las grabaciones son para uso personal.
 - Android 10 o superior.

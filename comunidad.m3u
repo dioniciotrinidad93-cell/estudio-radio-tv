@@ -1,0 +1,15 @@
+#EXTM3U
+# LISTA DE LA COMUNIDAD
+# Aquí se suman radios y canales sin tener que reinstalar la app. Cualquiera del grupo manda el enlace
+# y quien administra el repositorio lo agrega con "Edit this file", es decir, el lápiz de GitHub.
+#
+# Cada canal usa dos líneas:
+#   #EXTINF:-1 group-title="Radio",Nombre de la emisora
+#   https://direccion-de-la-transmision
+# Si el grupo se llama Radio, la app lo trata como radio. Con cualquier otro grupo, como televisión.
+# Para varios canales de Venezuela usa group-title="Venezuela" o "Radio Venezuela".
+# Las líneas que empiezan con # y no son #EXTINF se ignoran.
+#
+# Ejemplo, quítale el # inicial a las dos líneas y cambia la dirección por una real:
+# #EXTINF:-1 group-title="Radio Venezuela",Mi radio de ejemplo
+# https://ejemplo.com/stream.mp3

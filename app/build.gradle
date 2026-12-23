@@ -10,12 +10,26 @@ android {
         applicationId "com.poeta.estudio"
         minSdk 29
         targetSdk 34
-        versionCode 2
-        versionName "1.1"
+        versionCode 3
+        versionName "1.2"
+    }
+
+    // Llave fija del proyecto: así cada versión nueva se instala encima de la anterior sin borrar la app.
+    signingConfigs {
+        estudio {
+            storeFile file('estudio.keystore')
+            storePassword 'estudio2026'
+            keyAlias 'estudio'
+            keyPassword 'estudio2026'
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.estudio
+        }
         release {
+            signingConfig signingConfigs.estudio
             minifyEnabled false
         }
     }

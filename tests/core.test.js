@@ -201,4 +201,123 @@ prueba('pausar y seguir; después de 20 s vuelve a sintonizar en vivo', () => {
   assert.deepStrictEqual(t.motorLlamadas, ['A', 'A']);
 });
 
+
+/* ---------- pruebas nuevas ---------- */
+prueba('claveCanal ignora calidad, paréntesis y señal alternativa', () => {
+  assert.strictEqual(C.claveCanal('Televen HD (720p) - señal alternativa 2 de 3'), 'televen');
+  assert.strictEqual(C.claveCanal('Globovisión [Not 24/7]'), 'globovision');
+});
+prueba('marcarAlternativas agrupa por clave y guarda clave en cada canal', () => {
+  const r = C.marcarAlternativas([{ nombre: 'Venevisión HD', url: 'a' }, { nombre: 'Venevisión', url: 'b' }, { nombre: 'VTV', url: 'c' }]);
+  assert.strictEqual(r[0].clave, 'venevision');
+  assert.strictEqual(r[0].clave, r[1].clave);
+  assert.strictEqual(r[2].nombre, 'VTV');
+});
+prueba('parseM3U puede detectar radios en listas mezcladas', () => {
+  const t = '#EXTM3U\n#EXTINF:-1 group-title="Radio",Radio Uno\nhttp://x.com/stream.mp3\n#EXTINF:-1 group-title="TV",Canal Dos\nhttp://x.com/dos.m3u8\n';
+  const r = C.parseM3U(t, 'Comunidad', { detectarRadio: true });
+  assert.deepStrictEqual(r.map(x => x.tipo), ['radio', 'tv']);
+});
+prueba('si un canal falla, prueba otra señal del mismo canal antes de pasar al siguiente', () => {
+  const t = armar({ reint: 2, canales: { 'A uno': 'falla', 'A dos': 'ok', B: 'ok' } });
+  const l = [{ tipo: 'tv', nombre: 'A uno', url: 'u1', clave: 'a' }, { tipo: 'tv', nombre: 'A dos', url: 'u2', clave: 'a' }, { tipo: 'tv', nombre: 'B', url: 'u3', clave: 'b' }];
+  t.ctrl.elegir(l, 0);
+  t.avanzar(60000);
+  assert.deepStrictEqual(t.motorLlamadas, ['A uno', 'A uno', 'A dos']);
+  assert.strictEqual(t.avisos.filter(a => a.tipo === 'alterna').length, 1);
+  assert.strictEqual(t.avisos.some(a => a.tipo === 'salto'), false);
+  assert.strictEqual(t.ctrl.estado().item.nombre, 'A dos');
+});
+prueba('si fallan todas las señales del canal, pasa al siguiente canal', () => {
+  const t = armar({ reint: 1, canales: { 'A uno': 'falla', 'A dos': 'falla', B: 'ok' } });
+  const l = [{ tipo: 'tv', nombre: 'A uno', url: 'u1', clave: 'a' }, { tipo: 'tv', nombre: 'A dos', url: 'u2', clave: 'a' }, { tipo: 'tv', nombre: 'B', url: 'u3', clave: 'b' }];
+  t.ctrl.elegir(l, 0);
+  t.avanzar(60000);
+  assert.deepStrictEqual(t.motorLlamadas, ['A uno', 'A dos', 'B']);
+  assert.strictEqual(t.avisos.filter(a => a.tipo === 'salto').length, 1);
+});
+prueba('contenido grabado: al terminar no reintenta y avisa con alTerminar', () => {
+  let terminado = null;
+  let ahora = 0;
+  const cola = [];
+  const manejadores = [];
+  const ctrl = C.crearControlador({
+    hayInternet: () => true, reintentos: () => 3, ahora: () => ahora, avisar: () => {},
+    esperar: (ms, fn) => { cola.push({ c: ahora + ms, fn }); return () => {}; },
+    pausar() {}, seguir() {}, motor: (it, h) => { manejadores.push(h); setTimeout0(() => h.onListo()); return () => {}; },
+    alTerminar: it => { terminado = it.nombre; },
+  });
+  function setTimeout0(fn) { cola.push({ c: ahora + 1, fn }); }
+  function avanzar(ms) { const lim = ahora + ms; for (;;) { cola.sort((a, b) => a.c - b.c); const i = cola.findIndex(x => x.c <= lim); if (i < 0) break; const x = cola.splice(i, 1)[0]; ahora = Math.max(ahora, x.c); x.fn(); } ahora = lim; }
+  ctrl.elegir([{ tipo: 'pelicula', vod: true, nombre: 'Peli', url: 'u' }], 0);
+  avanzar(2000);
+  assert.strictEqual(ctrl.estado().sonando, true);
+  ctrl.alternarPausa();
+  avanzar(60000);
+  ctrl.alternarPausa();                          // pasado más de 20 s: no vuelve a conectar, solo sigue
+  assert.strictEqual(manejadores.length, 1);
+  assert.strictEqual(ctrl.estado().sonando, true);
+  manejadores[0].onFin();
+  assert.strictEqual(terminado, 'Peli');
+  assert.strictEqual(manejadores.length, 1);
+});
+prueba('archivoQuery y archivoUrl arman la búsqueda', () => {
+  const q = C.archivoQuery(C.ARCHIVO_CATEGORIAS[0], 'El "gran" (viaje)', true);
+  assert.ok(q.indexOf('language:Spanish') > 0);
+  assert.ok(q.indexOf('title:(El gran viaje)') > 0);
+  assert.ok(C.archivoUrl(q, 2).indexOf('page=2') > 0);
+});
+prueba('parseArchivo y archivosDe eligen archivos reproducibles', () => {
+  const r = C.parseArchivo({ response: { docs: [{ identifier: 'peli1', title: 'Una peli', year: 1950 }, { title: 'sin id' }] } }, 'video');
+  assert.strictEqual(r.length, 1);
+  assert.strictEqual(r[0].tipo, 'pelicula');
+  const a = C.archivosDe({ files: [
+    { name: 'peli1.mp4', format: 'h.264', size: '1000' }, { name: 'peli1_512kb.mp4', format: '512Kb MPEG4' }, { name: 'peli1_thumb.mp4', format: 'x' },
+    { name: 'peli1.ogv', format: 'Ogg Video' }] }, 'peli1', 'video');
+  assert.strictEqual(a.length, 1);
+  assert.strictEqual(a[0].url, 'https://archive.org/download/peli1/peli1.mp4');
+  const au = C.archivosDe({ files: [{ name: 'cap 2.mp3' }, { name: 'cap 1.mp3' }] }, 'radio1', 'audio');
+  assert.deepStrictEqual(au.map(x => x.nombre), ['cap 1', 'cap 2']);
+  assert.strictEqual(au[0].url, 'https://archive.org/download/radio1/cap%201.mp3');
+});
+prueba('parseITunes y parseRSS leen podcasts', () => {
+  const p = C.parseITunes({ results: [{ collectionName: 'Mi podcast', artistName: 'Ana', feedUrl: 'https://f/rss', artworkUrl100: 'x' }, { collectionName: 'sin feed' }] });
+  assert.strictEqual(p.length, 1);
+  const xml = '<rss><channel><item><title><![CDATA[Episodio &amp; uno]]></title><pubDate>Mon, 02 Feb 2026 10:00:00 +0000</pubDate>' +
+    '<enclosure type="audio/mpeg" url="https://a.com/1.mp3?x=1&amp;y=2" length="1"/><itunes:duration>12:30</itunes:duration></item>' +
+    '<item><title>Sin audio</title></item></channel></rss>';
+  const e = C.parseRSS(xml);
+  assert.strictEqual(e.length, 1);
+  assert.strictEqual(e[0].url, 'https://a.com/1.mp3?x=1&y=2');
+  assert.strictEqual(e[0].nombre, 'Episodio & uno');
+  assert.strictEqual(e[0].detalle, '02 Feb 2026 · 12:30');
+});
+prueba('países: hay más de 240, se busca sin acentos y por código', () => {
+  const l = C.listaPaises();
+  assert.ok(l.length > 240);
+  assert.deepStrictEqual(C.buscarPaises(l, 'VENEZ').map(p => p.cod), ['VE']);
+  assert.deepStrictEqual(C.buscarPaises(l, 'panama').map(p => p.cod), ['PA']);
+  assert.ok(C.buscarPaises(l, 'mx').some(p => p.cod === 'MX'));
+});
+prueba('filtrarFreeTV elige por nombre de país en inglés', () => {
+  const items = [{ nombre: 'A', grupo: 'Venezuela' }, { nombre: 'B', grupo: 'Mexico' }, { nombre: 'C', grupo: 'USA' }];
+  assert.deepStrictEqual(C.filtrarFreeTV(items, ['VE']).map(x => x.nombre), ['A']);
+  assert.deepStrictEqual(C.filtrarFreeTV(items, ['US', 'MX']).map(x => x.nombre), ['B', 'C']);
+});
+prueba('ecualizador: los niveles respetan los límites de la banda', () => {
+  C.EQ_PRESETS.forEach(p => {
+    const n = C.nivelesEq(p[0], [60, 230, 910, 3600, 14000], -1500, 1500);
+    n.forEach(v => assert.ok(v >= -1500 && v <= 1500));
+  });
+  assert.deepStrictEqual(C.nivelesEq('normal', [60, 230], -1500, 1500), [0, 0]);
+  assert.ok(C.nivelesEq('graves', [60, 14000], -1500, 1500)[0] > 0);
+});
+prueba('versiones: compara y lee la publicación de GitHub', () => {
+  assert.ok(C.compararVersiones('v1.10', '1.9') > 0);
+  assert.ok(C.compararVersiones('1.2', '1.2.0') === 0);
+  assert.ok(C.compararVersiones('1.1', 'v1.2') < 0);
+  const r = C.parseRelease({ tag_name: 'v1.3', body: ' Novedades ', html_url: 'h', assets: [{ name: 'x.zip', browser_download_url: 'z' }, { name: 'a.apk', browser_download_url: 'https://d/a.apk' }] });
+  assert.deepStrictEqual([r.version, r.notas, r.url], ['1.3', 'Novedades', 'https://d/a.apk']);
+});
+
 console.log('\n' + hechas + ' pruebas correctas');

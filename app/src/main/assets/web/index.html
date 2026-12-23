@@ -23,6 +23,11 @@
 <main id="principal" tabindex="-1"></main>
 
 <nav id="controles" aria-label="Controles de reproducción">
+  <div id="vod" class="vod" hidden>
+    <button id="v-atras" class="ctl" type="button"><span class="ico" aria-hidden="true">⏪</span><span>Atrás 15 s</span></button>
+    <button id="v-vel" class="ctl" type="button"><span class="ico" aria-hidden="true">⏱</span><span id="t-vel">Velocidad 1</span></button>
+    <button id="v-adelante" class="ctl" type="button"><span class="ico" aria-hidden="true">⏩</span><span>Adelante 15 s</span></button>
+  </div>
   <button id="b-anterior" class="ctl" type="button"><span class="ico" aria-hidden="true">⏮</span><span>Anterior</span></button>
   <button id="b-pausa" class="ctl" type="button"><span class="ico" aria-hidden="true">⏯</span><span id="t-pausa">Pausar</span></button>
   <button id="b-siguiente" class="ctl" type="button"><span class="ico" aria-hidden="true">⏭</span><span>Siguiente</span></button>
@@ -33,6 +38,7 @@
 <div id="vivo" class="solo-lector" role="status" aria-live="polite"></div>
 
 <script src="core.js"></script>
+<script src="extras.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
