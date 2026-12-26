@@ -320,4 +320,46 @@ prueba('versiones: compara y lee la publicación de GitHub', () => {
   assert.deepStrictEqual([r.version, r.notas, r.url], ['1.3', 'Novedades', 'https://d/a.apk']);
 });
 
+
+prueba('partidos de hoy: se ordenan por hora y se leen en español', () => {
+  const j = { events: [
+    { strHomeTeam: 'Caracas FC', strAwayTeam: 'La Guaira', strLeague: 'Liga FUTVE', strTimestamp: '2026-12-23T21:30:00', strStatus: 'Not Started' },
+    { strHomeTeam: 'A', strAwayTeam: 'B', strLeague: 'Liga X', strTimestamp: '2026-12-23T15:00:00', strStatus: 'Match Finished' },
+    { strHomeTeam: 'Sin visita', strAwayTeam: '' }] };
+  const r = C.parseEventosDia(j);
+  assert.strictEqual(r.length, 2);
+  assert.strictEqual(r[0].local, 'A');
+  assert.ok(C.textoPartido(r[0]).indexOf('A contra B, Liga X, terminado') > 0);
+  assert.ok(C.textoPartido(r[1]).indexOf('Caracas FC contra La Guaira') > 0);
+  assert.strictEqual(C.parseEventosDia({ events: null }).length, 0);
+  assert.ok(C.urlPartidos('2026-12-23').indexOf('eventsday.php?d=2026-12-23&s=Soccer') > 0);
+  assert.ok(/^\d{4}-\d\d-\d\d$/.test(C.fechaLocalISO()));
+});
+prueba('emisoras propias: formato M3U y validación del enlace', () => {
+  assert.strictEqual(C.emisoraM3U('Radio, Caracas', 'http://x.com/s.mp3', 'radio'), '#EXTINF:-1 group-title="Radio",Radio  Caracas\nhttp://x.com/s.mp3');
+  assert.ok(C.urlValida('https://radio.ve/stream'));
+  assert.ok(!C.urlValida('radio.ve'));
+  assert.ok(!C.urlValida('http://sin espacios así'));
+  const back = C.parseM3U(C.emisoraM3U('Mi radio', 'http://x.com/s.mp3', 'radio'), 'Comunidad', { detectarRadio: true });
+  assert.strictEqual(back[0].tipo, 'radio');
+});
+prueba('resumen de escucha: hoy, semana, racha y lo más escuchado', () => {
+  const st = {};
+  C.acumularTiempo(st, 'a', 'Radio A', 30, '2026-12-21');
+  C.acumularTiempo(st, 'a', 'Radio A', 45, '2026-12-22');
+  C.acumularTiempo(st, 'b', 'Canal B', 20, '2026-12-23');
+  C.acumularTiempo(st, 'a', 'Radio A', 10, '2026-12-23');
+  const r = C.resumenStats(st, '2026-12-23');
+  assert.strictEqual(r.hoy, 30);
+  assert.strictEqual(r.semana, 105);
+  assert.strictEqual(r.racha, 3);
+  assert.strictEqual(r.top[0].nombre, 'Radio A');
+  assert.ok(C.textoResumen(r).indexOf('Racha: 3 días seguidos') > 0);
+  assert.strictEqual(C.resumenStats({}, '2026-12-23').racha, 0);
+});
+prueba('el recorrido guiado tiene pasos con texto', () => {
+  assert.ok(C.PASOS_RECORRIDO.length >= 8);
+  C.PASOS_RECORRIDO.forEach(x => assert.ok(x.length > 30));
+});
+
 console.log('\n' + hechas + ' pruebas correctas');

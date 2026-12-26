@@ -5,7 +5,7 @@ Pensada para todas las personas: botones grandes con texto, cinco temas de color
 
 Con el sello del Poeta. Comunidad de WhatsApp: https://chat.whatsapp.com/K7jF65B2XQjDAemtvxmaxk
 
-## Qué trae la versión 1.2
+## Qué trae la versión 1.3
 
 - Radios por país, con hasta 500 emisoras por país, y búsqueda de radios por nombre en todo el mundo.
 - Televisión por país, en español, deportes y por categorías.
@@ -16,6 +16,12 @@ Con el sello del Poeta. Comunidad de WhatsApp: https://chat.whatsapp.com/K7jF65B
 - Lista de la comunidad: el archivo `comunidad.m3u` de este repositorio. Quien administra agrega radios y canales y todos los reciben con el botón Actualizar, sin reinstalar la app.
 - Si un canal falla, lo reintenta y prueba otra señal del mismo canal antes de pasar al siguiente. Si no hay internet, lo dice, espera y vuelve solo.
 - Botón para actualizar las listas y botón para buscar una versión nueva de la app, que la descarga e instala.
+- Fútbol de hoy: los partidos del día con su hora, leídos en voz alta si quieres, y una guía de dónde verlos: canales de deportes gratis, Pluto TV, Zapping, LigaFUTVE y Disney+. La app no retransmite partidos de servicios de pago.
+- Mis emisoras: agrega una radio o canal con su enlace y envíalo al grupo de WhatsApp.
+- Buscar por voz: di "pon Radio Caracas" y la app la busca y la pone.
+- Recorrido guiado con voz, para aprender la app en dos minutos.
+- Mi resumen de escucha: minutos de hoy y de la semana, tu racha y lo que más oyes, para compartir.
+- Invitar a un amigo por WhatsApp.
 - Favoritas con acceso rápido, recientes, temporizador para dormir, grabar la radio, compartir, Pluto TV oficial.
 
 ## Cómo conseguir el APK
@@ -38,7 +44,7 @@ Sube todo el contenido de la carpeta, incluida `.github`, y en **Actions** ejecu
 
 Cada vez que GitHub compila, publica una versión en **Releases** con el número que está en `app/build.gradle`, en `versionName`. Para sacar una versión nueva:
 
-1. Sube un ZIP o archivos nuevos con un número de versión más alto en `versionName`, por ejemplo 1.3, y en `versionCode`.
+1. Sube un ZIP o archivos nuevos con un número de versión más alto en `versionName`, por ejemplo 1.4, y en `versionCode`.
 2. Cambia también `VERSION` al inicio de `app/src/main/assets/web/app.js`.
 3. Compila. En la app, Ajustes, **Buscar una versión nueva de la app** la descarga e instala.
 

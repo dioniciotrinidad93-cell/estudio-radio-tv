@@ -53,7 +53,7 @@ const App = global.window.EstudioApp;
 assert.ok(App, 'la app no se inició');
 const X = global.window.EstudioExtras;
 assert.ok(X && App.api, 'las funciones extra no se conectaron');
-['peliculas', 'archivo', 'podcasts', 'paises', 'pluto', 'ecualizador', 'actualizarListas', 'comunidad', 'actualizarApp', 'continuar', 'cambiarSenal'].forEach(n => { X[n](); console.log('ok   - extras.' + n); });
+['peliculas', 'archivo', 'podcasts', 'paises', 'pluto', 'ecualizador', 'actualizarListas', 'comunidad', 'actualizarApp', 'continuar', 'cambiarSenal', 'futbol', 'dondeVerlo', 'misEmisoras', 'recorrido', 'resumen', 'invitar', 'voz'].forEach(n => { X[n](); console.log('ok   - extras.' + n); });
 const abrir = ['abrirAjustes', 'abrirAyuda', 'abrirHerramientas', 'abrirGrabaciones', 'abrirM3U', 'abrirTemporizador',
   'abrirCategorias', 'abrirBusqueda', 'abrirAhora', 'bienvenida', 'pintarInicio'];
 abrir.forEach(n => { App[n](); console.log('ok   - ' + n); });

@@ -316,6 +316,98 @@
     };
   }
 
+
+  /* ---------- fútbol de hoy (TheSportsDB) ---------- */
+  function dosDigitos(n) { return (n < 10 ? '0' : '') + n; }
+  function fechaLocalISO(d) {
+    const x = d || new Date();
+    return x.getFullYear() + '-' + dosDigitos(x.getMonth() + 1) + '-' + dosDigitos(x.getDate());
+  }
+  function horaLocal(ts) {
+    const d = new Date(ts);
+    return dosDigitos(d.getHours()) + ':' + dosDigitos(d.getMinutes());
+  }
+  function urlPartidos(fecha) {
+    return 'https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d=' + fecha + '&s=Soccer';
+  }
+  function parseEventosDia(json) {
+    const ev = (json && json.events) || [];
+    const out = ev.map(function (e) {
+      let ts = NaN;
+      if (e.strTimestamp) ts = Date.parse(/[zZ]$|[+-]\d\d:?\d\d$/.test(e.strTimestamp) ? e.strTimestamp : e.strTimestamp + 'Z');
+      if (isNaN(ts) && e.dateEvent && e.strTime) ts = Date.parse(e.dateEvent + 'T' + e.strTime + 'Z');
+      return {
+        liga: limpiar(e.strLeague), local: limpiar(e.strHomeTeam), visita: limpiar(e.strAwayTeam),
+        estado: limpiar(e.strStatus), ts: isNaN(ts) ? null : ts,
+      };
+    }).filter(function (e) { return e.local && e.visita; });
+    out.sort(function (a, b) { return (a.ts || 0) - (b.ts || 0); });
+    return out;
+  }
+  function textoPartido(p) {
+    let est = '';
+    if (/finished|^ft$|full time/i.test(p.estado)) est = ', terminado';
+    else if (/postponed|cancel|abandon/i.test(p.estado)) est = ', aplazado o cancelado';
+    return (p.ts ? horaLocal(p.ts) : 'sin hora') + ', ' + p.local + ' contra ' + p.visita + (p.liga ? ', ' + p.liga : '') + est;
+  }
+
+  /* ---------- emisoras propias y resumen de escucha ---------- */
+  function emisoraM3U(nombre, url, tipo) {
+    const n = limpiar(nombre).replace(/,/g, ' ');
+    return '#EXTINF:-1 group-title="' + (tipo === 'tv' ? 'TV' : 'Radio') + '",' + n + '\n' + limpiar(url);
+  }
+  function urlValida(u) { return /^https?:\/\/[^\s]+\.[^\s]+$/i.test(String(u || '').trim()); }
+
+  function acumularTiempo(stats, clave, nombre, minutos, fecha) {
+    stats.dias = stats.dias || {};
+    stats.canales = stats.canales || {};
+    stats.dias[fecha] = (stats.dias[fecha] || 0) + minutos;
+    const c = stats.canales[clave] || (stats.canales[clave] = { nombre: nombre, min: 0 });
+    c.nombre = nombre;
+    c.min += minutos;
+    return stats;
+  }
+  function resumenStats(stats, hoy) {
+    const dias = (stats && stats.dias) || {};
+    const d0 = Date.parse(hoy + 'T12:00:00Z');
+    const dia = function (k) { return new Date(d0 - k * 86400000).toISOString().slice(0, 10); };
+    let semana = 0;
+    for (let k = 0; k < 7; k++) semana += dias[dia(k)] || 0;
+    let racha = 0;
+    let k = dias[dia(0)] > 0 ? 0 : 1;
+    while (dias[dia(k)] > 0) { racha++; k++; }
+    let total = 0;
+    Object.keys(dias).forEach(function (f) { total += dias[f]; });
+    const top = Object.keys((stats && stats.canales) || {}).map(function (c) { return stats.canales[c]; })
+      .sort(function (a, b) { return b.min - a.min; }).slice(0, 5);
+    return { hoy: dias[hoy] || 0, semana: semana, total: total, racha: racha, top: top };
+  }
+  function duracionTexto(min) {
+    if (min < 60) return Math.round(min) + ' minutos';
+    return (Math.round(min / 6) / 10) + ' horas';
+  }
+  function textoResumen(r) {
+    const l = ['Mi resumen en Estudio Radio y TV',
+      'Hoy: ' + duracionTexto(r.hoy), 'Esta semana: ' + duracionTexto(r.semana), 'En total: ' + duracionTexto(r.total),
+      'Racha: ' + r.racha + (r.racha === 1 ? ' día' : ' días') + ' seguidos'];
+    if (r.top.length) {
+      l.push('Lo que más escucho:');
+      r.top.forEach(function (c, i) { l.push((i + 1) + '. ' + c.nombre + ', ' + duracionTexto(c.min)); });
+    }
+    return l.join('\n');
+  }
+
+  const PASOS_RECORRIDO = [
+    'Bienvenido. La pantalla tiene tres zonas. Arriba, lo que suena y si hay conexión. En el centro, el menú. Abajo, los controles Anterior, Pausar, Siguiente y Detener.',
+    'Para escuchar una radio, toca Radios del país, elige una y espera. Si no funciona, la app reintenta y pasa sola a la siguiente.',
+    'Para ver televisión, toca Televisión del país o Deportes y fútbol. En Ahora suena puedes ocultar el video y quedarte solo con el audio.',
+    'Para cambiar de país, toca Buscar por país, escribe el nombre y elige radios o televisión de ese país.',
+    'Guarda lo que te guste con Agregar a favoritas. Las primeras cuatro aparecen en el inicio como acceso rápido.',
+    'Ajusta el sonido en Ecualizador. Hay estilos listos, como voz clara para noticias o graves potentes.',
+    'Si falta una emisora, agrégala en Mis emisoras y envíala al grupo de WhatsApp para que todos la reciban.',
+    'En Ajustes puedes agrandar la letra, cambiar los colores, activar el modo simple y buscar actualizaciones. Fin del recorrido.',
+  ];
+
   /* ---------- controlador de reproducción ---------- */
   function crearControlador(d) {
     const s = {
@@ -513,6 +605,9 @@
     archivoQuery: archivoQuery, archivoUrl: archivoUrl, parseArchivo: parseArchivo, archivosDe: archivosDe,
     itunesUrl: itunesUrl, parseITunes: parseITunes, parseRSS: parseRSS,
     curvaEq: curvaEq, nivelesEq: nivelesEq,
+    fechaLocalISO: fechaLocalISO, horaLocal: horaLocal, urlPartidos: urlPartidos, parseEventosDia: parseEventosDia, textoPartido: textoPartido,
+    emisoraM3U: emisoraM3U, urlValida: urlValida, acumularTiempo: acumularTiempo, resumenStats: resumenStats, textoResumen: textoResumen,
+    PASOS_RECORRIDO: PASOS_RECORRIDO,
     versionTexto: versionTexto, compararVersiones: compararVersiones, parseRelease: parseRelease,
     crearControlador: crearControlador,
   };

@@ -320,8 +320,173 @@
     });
   }
 
+
+  /* ---------- fútbol de hoy y dónde verlo ---------- */
+  function abrirTienda(busqueda) {
+    A.nat('openExternal', 'market://search?q=' + encodeURIComponent(busqueda) + '&c=apps', '');
+  }
+  function dondeVerlo() {
+    A.abrirPanel('dondever', 'Dónde ver el fútbol', function (sec) {
+      txt(sec, 'Cada servicio decide qué partidos transmite en cada país. Esta app no retransmite partidos de servicios de pago: te lleva a las fuentes oficiales.', 'suave');
+      sec.append(
+        btn('Canales de deportes gratis, en esta app', function () { A.mostrarTV('sports', 'deportes y fútbol'); }, 'principal'),
+        btn('Pluto TV, gratis con anuncios', pluto),
+        btn('Zapping, servicio oficial con suscripción y prueba gratis', function () { abrirTienda('Zapping TV'); }),
+        btn('LigaFUTVE App, la liga de Venezuela', function () { abrirTienda('LigaFUTVE'); }),
+        btn('ESPN y Disney+', function () { abrirTienda('Disney+'); }));
+    });
+  }
+  async function futbol() {
+    if (sinConexion()) return;
+    decir('Buscando los partidos de hoy', { hablar: false });
+    let partidos;
+    try {
+      partidos = C.parseEventosDia(JSON.parse(await A.httpGet(C.urlPartidos(C.fechaLocalISO()), 30000)));
+    } catch (e) { decir('No se pudo cargar: ' + (e && e.message), { tipo: 'salto', largo: true }); return; }
+    A.abrirPanel('futbol', 'Fútbol de hoy', function (sec) {
+      sec.append(btn('Dónde ver el fútbol', dondeVerlo, 'principal'));
+      if (!partidos.length) { txt(sec, 'No encontré partidos para hoy en la base de datos.'); return; }
+      sec.append(btn('Leer los primeros partidos en voz alta', function () {
+        A.nat('speak', partidos.slice(0, 8).map(C.textoPartido).join('. '));
+      }));
+      const f = caja('lig', 'Filtrar por equipo o liga', '');
+      const lista = el('div');
+      sec.append(f[0], f[1], lista);
+      txt(sec, 'Datos de TheSportsDB. Pueden estar incompletos o con retraso. Las horas son de tu teléfono.', 'suave');
+      function pintar() {
+        const q = C.normalizar(f[1].value);
+        lista.textContent = '';
+        let n = 0;
+        partidos.forEach(function (p) {
+          const t = C.textoPartido(p);
+          if (q && C.normalizar(t).indexOf(q) < 0) return;
+          n++;
+          if (n <= 120) lista.append(btn(t, dondeVerlo));
+        });
+        if (!n) lista.append(el('p', { texto: 'Sin resultados con ese filtro.' }));
+      }
+      f[1].addEventListener('input', pintar);
+      pintar();
+    });
+  }
+
+  /* ---------- mis emisoras ---------- */
+  function misLista() { return A.leer('misEmisoras', []); }
+  function guardarMis(l) { A.guardar('misEmisoras', l); }
+  function misEmisoras() {
+    A.abrirPanel('mis', 'Mis emisoras', function (sec) {
+      txt(sec, 'Agrega una radio o canal que no aparezca, con su nombre y el enlace de su transmisión. Después puedes enviarla al grupo de WhatsApp para que la sumen a la lista de la comunidad.', 'suave');
+      const n = caja('mn', 'Nombre de la emisora', '', 'text');
+      const u = caja('mu', 'Enlace de la transmisión, que empiece con http', '', 'url');
+      const tipo = el('select', { id: 'mt' }, el('option', { value: 'radio', texto: 'Es una radio' }), el('option', { value: 'tv', texto: 'Es un canal de televisión' }));
+      sec.append(n[0], n[1], u[0], u[1], el('label', { for: 'mt', texto: 'Tipo' }), tipo,
+        btn('Guardar la emisora', function () {
+          const nombre = C.limpiar(n[1].value), url = C.limpiar(u[1].value);
+          if (!nombre) { decir('Escribe el nombre de la emisora'); return; }
+          if (!C.urlValida(url)) { decir('El enlace no es válido. Debe empezar con http o https', { tipo: 'salto', largo: true }); return; }
+          const l = misLista();
+          l.push({ tipo: tipo.value, nombre: nombre, url: url, grupo: tipo.value === 'tv' ? 'TV' : 'Radio', fuente: 'Mis emisoras' });
+          guardarMis(l);
+          decir('Emisora guardada', { tipo: 'listo' });
+          A.nat('share', C.emisoraM3U(nombre, url, tipo.value));
+        }, 'principal'));
+      txt(sec, 'Al guardar se abre el menú de compartir. Elige WhatsApp y el grupo para enviarla a la comunidad, o ciérralo si no quieres.', 'suave');
+      sec.append(btn('Ver mis emisoras', verMisEmisoras),
+        btn('Compartir todas mis emisoras', function () {
+          const l = misLista();
+          if (!l.length) { decir('Todavía no tienes emisoras propias'); return; }
+          A.nat('share', '#EXTM3U\n' + l.map(function (e) { return C.emisoraM3U(e.nombre, e.url, e.tipo); }).join('\n'));
+        }));
+    });
+  }
+  function verMisEmisoras() {
+    const l = misLista();
+    if (!l.length) { decir('Todavía no tienes emisoras propias'); return; }
+    A.abrirLista('Mis emisoras', l, { probar: false, quitar: function (i) { l.splice(i, 1); guardarMis(l); A.cerrarPanel(); if (l.length) verMisEmisoras(); decir('Quitada'); } });
+  }
+
+  /* ---------- buscar por voz ---------- */
+  async function buscarEmisoraPorNombre(q, reproducir) {
+    if (sinConexion()) return;
+    decir('Buscando ' + q, { hablar: false });
+    for (let i = 0; i < C.SERVIDORES_RADIO.length; i++) {
+      try {
+        const r = await A.httpGet(C.SERVIDORES_RADIO[i] + '/json/stations/byname/' + encodeURIComponent(q) +
+          '?hidebroken=true&order=clickcount&reverse=true&limit=100', 30000);
+        const items = C.parseRadios(JSON.parse(r));
+        if (!items.length) { decir('No encontré radios llamadas ' + q, { forzarVoz: true, largo: true }); return; }
+        if (reproducir) { A.ctrl.elegir(items, 0); return; }
+        decir('Encontré ' + items.length + ' radios', { forzarVoz: true });
+        A.abrirLista('Resultados de ' + q, items);
+        return;
+      } catch (e) { /* prueba con el siguiente servidor */ }
+    }
+    decir('No se pudo buscar ahora', { tipo: 'salto', largo: true });
+  }
+  window.__voz = function (texto) {
+    const t = C.limpiar(texto);
+    if (!t) { decir('No te escuché. Inténtalo de nuevo', { forzarVoz: true }); return; }
+    const reproducir = /^(pon|poner|ponme|reproduce|escuchar|quiero escuchar)\b/i.test(t);
+    const q = t.replace(/^(pon|poner|ponme|reproduce|busca|buscar|escuchar|quiero escuchar)\s+/i, '').replace(/^(la\s+|el\s+)?(radio|emisora|canal)\s+/i, '').trim();
+    decir('Entendí: ' + t, { forzarVoz: true });
+    buscarEmisoraPorNombre(q || t, reproducir);
+  };
+  function voz() {
+    if (!A.nativo || !A.nativo.voice) { decir('La búsqueda por voz solo está en la app de Android'); return; }
+    decir('Habla después del tono. Di, por ejemplo, pon Radio Caracas', { hablar: false });
+    A.nat('voice');
+  }
+
+  /* ---------- invitar a un amigo ---------- */
+  function invitar() {
+    const t = 'Te recomiendo Estudio Radio y TV, gratis: radios y televisión de todo el mundo, ecualizador, películas, podcasts y fútbol. ' +
+      'Funciona con lector de pantalla y para quien ve. Descárgala aquí: https://github.com/' + A.REPO + '/releases/latest ' +
+      'Comunidad de WhatsApp: ' + A.COMUNIDAD;
+    A.nat('share', t);
+  }
+
+  /* ---------- recorrido guiado ---------- */
+  function recorrido() {
+    let paso = 0;
+    A.abrirPanel('recorrido', 'Recorrido guiado', function (sec) {
+      const info = el('p', { class: 'suave' });
+      const texto = el('h3', { class: 'grande', 'aria-live': 'polite' });
+      function mostrar(leer) {
+        info.textContent = 'Paso ' + (paso + 1) + ' de ' + C.PASOS_RECORRIDO.length;
+        texto.textContent = C.PASOS_RECORRIDO[paso];
+        if (leer) A.nat('speak', C.PASOS_RECORRIDO[paso]);
+      }
+      sec.append(info, texto,
+        btn('Siguiente paso', function () {
+          if (paso < C.PASOS_RECORRIDO.length - 1) { paso++; mostrar(true); } else { decir('Terminaste el recorrido', { tipo: 'listo' }); A.cerrarPanel(); }
+        }, 'principal'),
+        btn('Paso anterior', function () { if (paso > 0) { paso--; mostrar(true); } }),
+        btn('Escuchar este paso otra vez', function () { A.nat('speak', C.PASOS_RECORRIDO[paso]); }),
+        btn('Salir del recorrido', function () { A.nat('speakStop'); A.cerrarPanel(); }, 'peligro'));
+      mostrar(true);
+    });
+  }
+
+  /* ---------- resumen de escucha ---------- */
+  function resumen() {
+    const st = A.leer('stats', {});
+    const r = C.resumenStats(st, C.fechaLocalISO());
+    A.abrirPanel('resumen', 'Mi resumen de escucha', function (sec) {
+      if (!r.total) { txt(sec, 'Todavía no hay datos. Escucha algo unos minutos y vuelve.'); return; }
+      C.textoResumen(r).split('\n').forEach(function (l, i) { sec.append(i === 0 ? el('h3', { texto: l }) : el('p', { texto: l })); });
+      sec.append(btn('Compartir mi resumen', function () { A.nat('share', C.textoResumen(r)); }, 'principal'));
+    });
+  }
+  function ticEscucha() {
+    const s = A.ctrl.estado();
+    if (!s.sonando || !s.item) return;
+    const st = A.leer('stats', {});
+    C.acumularTiempo(st, s.item.clave || s.item.url, s.item.nombre, 0.5, C.fechaLocalISO());
+    A.guardar('stats', st);
+  }
+
   function instalar() {
-    /* nada que enganchar por ahora: las funciones se llaman desde los botones */
+    setInterval(ticEscucha, 30000);
   }
 
   window.EstudioExtras = {
@@ -329,5 +494,6 @@
     peliculas: peliculas, archivo: archivoMenu, podcasts: podcasts, continuar: continuar, paises: paises,
     comunidad: comunidad, pluto: pluto, cambiarSenal: cambiarSenal, actualizarListas: actualizarListas, actualizarApp: actualizarApp,
     ecualizador: ecualizador, eqEnviar: eqEnviar,
+    futbol: futbol, dondeVerlo: dondeVerlo, misEmisoras: misEmisoras, voz: voz, invitar: invitar, recorrido: recorrido, resumen: resumen,
   };
 })();

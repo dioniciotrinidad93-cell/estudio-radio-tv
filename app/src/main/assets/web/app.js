@@ -4,7 +4,7 @@
 
   const C = window.EstudioCore;
   const nativo = window.Android || null;
-  const VERSION = '1.2';
+  const VERSION = '1.3';
   const REPO = 'mijhaelmijhael342-hue/estudio-radio-tv';
   const COMUNIDAD = 'https://chat.whatsapp.com/K7jF65B2XQjDAemtvxmaxk';
 
@@ -898,7 +898,7 @@
   const AYUDA = [
     ['Qué hace', 'Es un estudio de radio y televisión en tu teléfono. Escucha miles de radios de internet y canales de televisión de muchos países, de directorios públicos. Si no hay internet, te avisa que no hay conexión y espera a que vuelva. Si un canal no se puede reproducir, lo reintenta las veces que elijas, por defecto tres, y si sigue sin funcionar, pasa solo al siguiente canal. Sirve para personas que ven y para personas que usan lector de pantalla.'],
     ['Cómo se usa', '1. Abre Ajustes si quieres cambiar de país. Por defecto es México. 2. Toca Radios del país, Televisión del país o Deportes y fútbol, y elige un canal. 3. Usa los cuatro botones de abajo: Anterior, Pausar, Siguiente y Detener. 4. Si un canal falla, verás y oirás: este canal no se puede reproducir, reintentando; y después, paso al siguiente canal. 5. Si se cae el internet, verás y oirás sin conexión, y el estudio vuelve a sintonizar solo cuando regrese.'],
-    ['Nuevo en esta versión', 'Películas gratis y canales de películas las 24 horas. Podcasts. Ecualizador con estilos listos y ajuste por bandas. Buscar por país con barra de búsqueda, de todos los países. Lista de la comunidad, que se actualiza sin reinstalar. Botón para actualizar las listas y para buscar una versión nueva de la app. Si un canal falla, la app prueba otra señal del mismo canal antes de pasar al siguiente. Cuando escuchas contenido grabado, como un podcast o una película, la app recuerda dónde te quedaste.'],
+    ['Nuevo en esta versión', 'Fútbol de hoy, con los partidos del día y dónde verlos, incluido Zapping, LigaFUTVE, Pluto TV y los canales de deportes gratis. Mis emisoras, para agregar una radio y enviarla al grupo. Buscar por voz: di, por ejemplo, pon Radio Caracas. Recorrido guiado con voz. Mi resumen de escucha, con tu racha y lo que más oyes, para compartir. Invitar a un amigo. Y también: Películas gratis y canales de películas las 24 horas. Podcasts. Ecualizador con estilos listos y ajuste por bandas. Buscar por país con barra de búsqueda, de todos los países. Lista de la comunidad, que se actualiza sin reinstalar. Botón para actualizar las listas y para buscar una versión nueva de la app. Si un canal falla, la app prueba otra señal del mismo canal antes de pasar al siguiente. Cuando escuchas contenido grabado, como un podcast o una película, la app recuerda dónde te quedaste.'],
     ['Herramientas', 'Ahora suena, una pantalla grande con el canal actual. Favoritas, con acceso rápido en el inicio, y Recientes. Probar cuáles canales funcionan, dentro de cualquier lista. Temporizador para dormir, con el volumen bajando poco a poco. Mi lista M3U. Compartir canal y compartir tus favoritas por WhatsApp. Qué canción suena. Grabar la radio.'],
     ['Para todos', 'Los botones son grandes y tienen texto. Hay cinco temas de colores, incluidos alto contraste y uno seguro para daltónicos, y puedes agrandar la letra en Ajustes. Todos los avisos salen escritos en pantalla y también los leen los lectores de pantalla. Un indicador arriba dice si hay o no conexión. Si no usas lector de pantalla, puedes activar el locutor con voz. También puedes activar la vibración para sentir cuando algo empieza o falla. El modo simple deja solo lo básico, y la pantalla se mantiene encendida mientras ves televisión.'],
     ['Comunidad', 'Únete al grupo de WhatsApp para compartir canales, resolver dudas y proponer funciones.'],
@@ -937,20 +937,26 @@
     const todos = [
       ['📻', 'Radios del país', function () { mostrarRadios(); }, true],
       ['📺', 'Televisión del país', function () { mostrarTV(paisActual().cod.toLowerCase(), paisActual().nombre); }, true],
+      ['⚽', 'Fútbol de hoy', X('futbol'), false],
+      ['🎤', 'Buscar por voz', X('voz'), true],
       ['🎬', 'Películas', X('peliculas'), false],
       ['🎙️', 'Podcasts', X('podcasts'), false],
       ['🎚️', 'Ecualizador', X('ecualizador'), true],
       ['🌍', 'Buscar por país', X('paises'), true],
       ['🌎', 'Televisión en español', function () { mostrarTV('spa', 'todo el mundo en español'); }, false],
-      ['⚽', 'Deportes y fútbol', function () { mostrarTV('sports', 'deportes y fútbol'); }, false],
+      ['📺', 'Deportes y fútbol, canales', function () { mostrarTV('sports', 'deportes y fútbol'); }, false],
       ['🗂️', 'Televisión por categorías', abrirCategorias, false],
       ['👥', 'Lista de la comunidad', X('comunidad'), false],
+      ['📡', 'Mis emisoras', X('misEmisoras'), false],
       ['🔍', 'Buscar emisora', abrirBusqueda, false],
       ['⭐', 'Mis favoritas', abrirFavoritas, true],
       ['🕘', 'Recientes', abrirRecientes, true],
       ['▶️', 'Continuar donde te quedaste', X('continuar'), false],
       ['🎧', 'Ahora suena', abrirAhora, true],
       ['🛠️', 'Herramientas', abrirHerramientas, false],
+      ['🧭', 'Recorrido guiado', X('recorrido'), true],
+      ['📊', 'Mi resumen de escucha', X('resumen'), false],
+      ['📤', 'Invitar a un amigo', X('invitar'), false],
       ['💬', 'Comunidad de WhatsApp', abrirComunidad, true],
       ['⚙️', 'Ajustes', abrirAjustes, true],
       ['❓', 'Ayuda', abrirAyuda, true],

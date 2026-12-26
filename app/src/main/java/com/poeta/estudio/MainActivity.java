@@ -12,6 +12,8 @@ import android.media.audiofx.Equalizer;
 import android.media.audiofx.LoudnessEnhancer;
 import android.os.Environment;
 import android.provider.Settings;
+import android.speech.RecognizerIntent;
+import java.util.ArrayList;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentUris;
@@ -317,6 +319,26 @@ public class MainActivity extends Activity {
     }
 
 
+    // ---------- buscar por voz ----------
+
+    private static final int COD_VOZ = 4711;
+
+    @Override
+    protected void onActivityResult(int pedido, int resultado, Intent datos) {
+        super.onActivityResult(pedido, resultado, datos);
+        if (pedido != COD_VOZ) {
+            return;
+        }
+        String texto = "";
+        if (resultado == RESULT_OK && datos != null) {
+            ArrayList<String> r = datos.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (r != null && !r.isEmpty()) {
+                texto = r.get(0);
+            }
+        }
+        web.evaluateJavascript("window.__voz && window.__voz(" + JSONObject.quote(texto) + ")", null);
+    }
+
     // ---------- audio nativo con ecualizador ----------
 
     private MediaPlayer mp;
@@ -414,6 +436,30 @@ public class MainActivity extends Activity {
     // ---------- puente con la página ----------
 
     private class Puente {
+
+        @JavascriptInterface
+        public void voice() {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                    i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-MX");
+                    i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Di el nombre de la radio");
+                    startActivityForResult(i, COD_VOZ);
+                } catch (Exception e) {
+                    web.evaluateJavascript("window.__voz && window.__voz('')", null);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void speakStop() {
+            runOnUiThread(() -> {
+                if (ttsListo) {
+                    tts.stop();
+                }
+            });
+        }
 
         @JavascriptInterface
         public void audioPlay(final String url, final int posMs) {
